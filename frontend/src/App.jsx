@@ -1,33 +1,55 @@
 import React, { useState, useEffect } from 'react';
 import Sidebar from './components/Sidebar';
 import Toast from './components/Toast';
+import Login from './pages/Login';
 import Dashboard from './pages/Dashboard';
 import PlaceOrder from './pages/PlaceOrder';
 import OrderOverview from './pages/OrderOverview';
+import Restaurants from './pages/Restaurants';
 import History from './pages/History';
 import Members from './pages/Members';
-import api from './services/api';
+import api, { getAuthToken, setAuthToken } from './services/api';
 
 export default function App() {
+  const [currentUser, setCurrentUser] = useState(null);
+  const [authChecking, setAuthChecking] = useState(true);
   const [currentPage, setCurrentPage] = useState('dashboard');
   const [currentSession, setCurrentSession] = useState(null);
   const [editingOrder, setEditingOrder] = useState(null);
   const [toasts, setToasts] = useState([]);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const [appLoading, setAppLoading] = useState(true);
+  const [appLoading, setAppLoading] = useState(false);
 
   const showToast = (message, type = 'success') => {
     const id = Date.now() + Math.random().toString(36).substring(2, 9);
     setToasts((prev) => [...prev, { id, message, type }]);
-
-    setTimeout(() => {
-      removeToast(id);
-    }, 4000);
+    setTimeout(() => removeToast(id), 4000);
   };
 
   const removeToast = (id) => {
     setToasts((prev) => prev.filter((t) => t.id !== id));
   };
+
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!token) {
+      setAuthChecking(false);
+      return;
+    }
+
+    api
+      .getCurrentUser()
+      .then((res) => {
+        setCurrentUser(res.data);
+      })
+      .catch(() => {
+        setAuthToken(null);
+        setCurrentUser(null);
+      })
+      .finally(() => {
+        setAuthChecking(false);
+      });
+  }, []);
 
   const loadCurrentSession = async () => {
     try {
@@ -35,16 +57,29 @@ export default function App() {
       const res = await api.getCurrentSession();
       setCurrentSession(res.data);
     } catch (err) {
-      // Graceful silent fallback on initial boot; page components handle their own state
-      console.warn('Backend not currently reachable:', err.message);
+      console.warn('Could not fetch current round:', err.message);
     } finally {
       setAppLoading(false);
     }
   };
 
   useEffect(() => {
-    loadCurrentSession();
-  }, []);
+    if (currentUser) {
+      loadCurrentSession();
+    }
+  }, [currentUser]);
+
+  const handleLogout = async () => {
+    try {
+      await api.logout().catch(() => {});
+    } finally {
+      setAuthToken(null);
+      setCurrentUser(null);
+      setCurrentSession(null);
+      setCurrentPage('dashboard');
+      showToast('Signed out successfully', 'info');
+    }
+  };
 
   const handleSelectOrderForEdit = (order) => {
     setEditingOrder(order);
@@ -55,12 +90,28 @@ export default function App() {
     setCurrentSession(session);
   };
 
+  if (authChecking) {
+    return (
+      <div className="min-h-screen bg-[#FFFDF9] flex flex-col items-center justify-center gap-3">
+        <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
+        <p className="text-stone-500 font-semibold text-xs">Checking Google session...</p>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <>
+        <Toast toasts={toasts} removeToast={removeToast} />
+        <Login onLoginSuccess={setCurrentUser} showToast={showToast} />
+      </>
+    );
+  }
+
   return (
     <div className="min-h-screen flex flex-col lg:flex-row bg-[#FFFDF9] text-stone-800">
-      {/* Toast Notification Container */}
       <Toast toasts={toasts} removeToast={removeToast} />
 
-      {/* Responsive Sidebar */}
       <Sidebar
         currentPage={currentPage}
         setCurrentPage={(page) => {
@@ -70,22 +121,25 @@ export default function App() {
           setCurrentPage(page);
         }}
         currentSession={currentSession}
+        currentUser={currentUser}
+        onLogout={handleLogout}
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}
       />
 
-      {/* Main Content Area */}
       <main className="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 overflow-y-auto">
         {appLoading ? (
           <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
-            <div className="w-12 h-12 border-4 border-amber-500 border-t-transparent rounded-full animate-spin"></div>
-            <p className="text-stone-500 font-semibold text-sm">Initializing Breakfast Tracker...</p>
+            <div className="w-12 h-12 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
+            <p className="text-stone-500 font-semibold text-sm">Loading breakfast round...</p>
           </div>
         ) : (
           <>
             {currentPage === 'dashboard' && (
               <Dashboard
                 currentSession={currentSession}
+                currentUser={currentUser}
+                onSessionChange={handleSelectSession}
                 setCurrentPage={setCurrentPage}
                 onSelectOrderForEdit={handleSelectOrderForEdit}
                 showToast={showToast}
@@ -95,6 +149,7 @@ export default function App() {
             {currentPage === 'place-order' && (
               <PlaceOrder
                 currentSession={currentSession}
+                currentUser={currentUser}
                 editingOrder={editingOrder}
                 setEditingOrder={setEditingOrder}
                 setCurrentPage={setCurrentPage}
@@ -105,6 +160,7 @@ export default function App() {
             {currentPage === 'overview' && (
               <OrderOverview
                 currentSession={currentSession}
+                currentUser={currentUser}
                 onSessionChange={handleSelectSession}
                 onEditOrder={handleSelectOrderForEdit}
                 setCurrentPage={setCurrentPage}
@@ -112,17 +168,22 @@ export default function App() {
               />
             )}
 
+            {currentPage === 'restaurants' && (
+              <Restaurants showToast={showToast} />
+            )}
+
             {currentPage === 'history' && (
               <History
                 onSelectSession={handleSelectSession}
                 currentSession={currentSession}
+                currentUser={currentUser}
                 setCurrentPage={setCurrentPage}
                 showToast={showToast}
               />
             )}
 
             {currentPage === 'members' && (
-              <Members showToast={showToast} />
+              <Members currentUser={currentUser} showToast={showToast} />
             )}
           </>
         )}
