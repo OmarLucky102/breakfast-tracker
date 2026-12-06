@@ -34,7 +34,13 @@ export const orderController = {
     try {
       const { session_id, comment, items } = req.body;
       const member_id = req.body.member_id || (req.user ? req.user.id : null);
-      const order = orderService.createOrder({ session_id, member_id, comment, items });
+      const order = orderService.createOrder({
+        session_id,
+        member_id,
+        comment,
+        items,
+        actingUserId: req.user?.id,
+      });
 
       broadcastEvent('order:created', { session_id: order.session_id, order });
       res.status(201).json({
@@ -50,7 +56,11 @@ export const orderController = {
   async update(req, res, next) {
     try {
       const { comment, items } = req.body;
-      const order = orderService.updateOrder(req.params.id, { comment, items });
+      const order = orderService.updateOrder(req.params.id, {
+        comment,
+        items,
+        actingUserId: req.user?.id,
+      });
 
       broadcastEvent('order:updated', { session_id: order.session_id, order });
       res.json({
@@ -66,7 +76,7 @@ export const orderController = {
   async updatePaid(req, res, next) {
     try {
       const { is_paid } = req.body;
-      const order = orderService.updatePaymentStatus(req.params.id, is_paid);
+      const order = orderService.updatePaymentStatus(req.params.id, is_paid, req.user?.id);
 
       broadcastEvent('order:paid_updated', { session_id: order.session_id, order });
       res.json({
@@ -83,7 +93,7 @@ export const orderController = {
 
   async delete(req, res, next) {
     try {
-      const result = orderService.deleteOrder(req.params.id);
+      const result = orderService.deleteOrder(req.params.id, req.user?.id);
 
       broadcastEvent('order:deleted', {
         session_id: result.session_id,

@@ -2,7 +2,7 @@ import http from 'node:http';
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
-import { initDatabase } from './database/db.js';
+import { db, initDatabase } from './database/db.js';
 import authRoutes from './routes/authRoutes.js';
 import memberRoutes from './routes/memberRoutes.js';
 import restaurantRoutes from './routes/restaurantRoutes.js';
@@ -14,6 +14,13 @@ import { initWebSocketServer, closeWebSocketServer } from './utils/realtime.js';
 
 dotenv.config();
 
+if (
+  process.env.NODE_ENV === 'production' &&
+  (!process.env.JWT_SECRET || process.env.JWT_SECRET.includes('change-this'))
+) {
+  console.warn('WARNING: Set a strong JWT_SECRET in backend/.env before deploying to production!');
+}
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -21,7 +28,12 @@ const PORT = process.env.PORT || 5000;
 initDatabase();
 
 // Middlewares
-app.use(cors({ origin: true, credentials: true }));
+app.use(
+  cors({
+    origin: process.env.FRONTEND_URL || true,
+    credentials: true,
+  })
+);
 app.use(express.json());
 app.use(authenticate);
 
@@ -33,9 +45,24 @@ if (process.env.NODE_ENV !== 'production') {
   });
 }
 
-// Health check endpoint
+// Health check endpoint with SQLite connectivity verification
 app.get('/api/health', (req, res) => {
-  res.json({ status: 'ok', time: new Date().toISOString() });
+  try {
+    const check = db.prepare('SELECT 1 as ok').get();
+    res.json({
+      status: check?.ok === 1 ? 'ok' : 'degraded',
+      database: 'connected',
+      uptime_seconds: Math.round(process.uptime()),
+      time: new Date().toISOString(),
+    });
+  } catch (err) {
+    res.status(503).json({
+      status: 'error',
+      database: 'disconnected',
+      error: err.message,
+      time: new Date().toISOString(),
+    });
+  }
 });
 
 // Routes

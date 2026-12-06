@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { orderController } from '../controllers/orderController.js';
+import { requireAuth } from '../middlewares/authMiddleware.js';
 
 const router = Router();
+router.use(requireAuth);
 
 router.get('/last', orderController.getLast);
 router.get('/:id', orderController.getById);

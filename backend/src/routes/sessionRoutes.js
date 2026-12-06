@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { sessionController } from '../controllers/sessionController.js';
+import { requireAuth } from '../middlewares/authMiddleware.js';
 
 const router = Router();
+router.use(requireAuth);
 
 router.get('/', sessionController.getAll);
 router.get('/current', sessionController.getCurrent);

@@ -73,6 +73,17 @@ export const orderService = {
     }
   },
 
+  assertOrderModifyPermission(session, orderMemberId, actingUserId) {
+    if (!actingUserId) return;
+    if (orderMemberId === actingUserId) return;
+    if (!session.leader_id || session.leader_id === actingUserId) return;
+
+    throw new AppError(
+      'You can only modify your own breakfast order unless you are the Round Leader.',
+      403
+    );
+  },
+
   getOrderById(id) {
     const order = db
       .prepare(`
@@ -125,7 +136,7 @@ export const orderService = {
         .get(memberId, restaurantId, excludeSessionId, excludeSessionId);
     }
 
-    let matchedRestaurant = Boolean(orderRow);
+    const matchedRestaurant = Boolean(orderRow);
     if (!orderRow) {
       orderRow = db
         .prepare(`
@@ -145,7 +156,9 @@ export const orderService = {
     }
 
     const items = db
-      .prepare('SELECT menu_item_id, item_name, quantity, unit_price FROM order_items WHERE order_id = ? ORDER BY id ASC')
+      .prepare(
+        'SELECT menu_item_id, item_name, quantity, unit_price FROM order_items WHERE order_id = ? ORDER BY id ASC'
+      )
       .all(orderRow.id);
 
     return {
@@ -157,7 +170,7 @@ export const orderService = {
     };
   },
 
-  createOrder({ session_id, member_id, comment, items }) {
+  createOrder({ session_id, member_id, comment, items, actingUserId = null }) {
     if (!session_id) {
       throw new AppError('Session ID is required');
     }
@@ -172,6 +185,18 @@ export const orderService = {
       throw new AppError('Breakfast session not found', 404);
     }
     this.ensureSessionEditable(session.status);
+
+    if (
+      actingUserId &&
+      Number(member_id) !== actingUserId &&
+      session.leader_id &&
+      session.leader_id !== actingUserId
+    ) {
+      throw new AppError(
+        'Only the Round Leader can submit an order on behalf of another friend.',
+        403
+      );
+    }
 
     const member = db.prepare('SELECT * FROM members WHERE id = ?').get(member_id);
     if (!member) {
@@ -219,10 +244,10 @@ export const orderService = {
     return this.getOrderById(orderId);
   },
 
-  updateOrder(orderId, { comment, items }) {
+  updateOrder(orderId, { comment, items, actingUserId = null }) {
     const existing = db
       .prepare(`
-        SELECT o.*, s.status as session_status 
+        SELECT o.*, s.status as session_status, s.leader_id 
         FROM orders o 
         JOIN breakfast_sessions s ON o.session_id = s.id 
         WHERE o.id = ?
@@ -233,6 +258,7 @@ export const orderService = {
       throw new AppError('Order not found', 404);
     }
     this.ensureSessionEditable(existing.session_status);
+    this.assertOrderModifyPermission(existing, existing.member_id, actingUserId);
 
     const { validatedItems, calculatedTotal } = this.validateAndCalculateItems(items);
     const safeComment = (comment || '').trim();
@@ -265,12 +291,13 @@ export const orderService = {
     return this.getOrderById(orderId);
   },
 
-  updatePaymentStatus(orderId, isPaid) {
+  updatePaymentStatus(orderId, isPaid, actingUserId = null) {
     const existing = db
       .prepare(`
-        SELECT o.*, s.status as session_status 
+        SELECT o.*, s.status as session_status, s.leader_id, m.name as leader_name
         FROM orders o 
         JOIN breakfast_sessions s ON o.session_id = s.id 
+        LEFT JOIN members m ON s.leader_id = m.id
         WHERE o.id = ?
       `)
       .get(orderId);
@@ -281,16 +308,22 @@ export const orderService = {
     if (existing.session_status === 'completed') {
       throw new AppError('Completed sessions are read-only.');
     }
+    if (existing.leader_id && actingUserId && existing.leader_id !== actingUserId) {
+      throw new AppError(
+        `Only the Round Leader (${existing.leader_name || 'Lead'}) can update payment status.`,
+        403
+      );
+    }
 
     const flag = isPaid ? 1 : 0;
     db.prepare('UPDATE orders SET is_paid = ? WHERE id = ?').run(flag, orderId);
     return this.getOrderById(orderId);
   },
 
-  deleteOrder(orderId) {
+  deleteOrder(orderId, actingUserId = null) {
     const existing = db
       .prepare(`
-        SELECT o.*, s.status as session_status 
+        SELECT o.*, s.status as session_status, s.leader_id
         FROM orders o 
         JOIN breakfast_sessions s ON o.session_id = s.id 
         WHERE o.id = ?
@@ -301,6 +334,7 @@ export const orderService = {
       throw new AppError('Order not found', 404);
     }
     this.ensureSessionEditable(existing.session_status);
+    this.assertOrderModifyPermission(existing, existing.member_id, actingUserId);
 
     db.prepare('DELETE FROM orders WHERE id = ?').run(orderId);
     return {

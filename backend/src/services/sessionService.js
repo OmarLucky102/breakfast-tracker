@@ -1,6 +1,15 @@
 import { db } from '../database/db.js';
 import { AppError } from '../utils/errors.js';
 
+function assertRoundLeader(session, actingUserId, actionLabel) {
+  if (session.leader_id && actingUserId && session.leader_id !== actingUserId) {
+    throw new AppError(
+      `Only the Round Leader (${session.leader_name || 'Round Lead'}) can ${actionLabel}.`,
+      403
+    );
+  }
+}
+
 export const sessionService = {
   getAllSessions() {
     const stmt = db.prepare(`
@@ -139,7 +148,9 @@ export const sessionService = {
     }
 
     if (isVoting) {
-      const uniqueIds = [...new Set((poll_restaurant_ids || []).map((id) => parseInt(id, 10)).filter(Boolean))];
+      const uniqueIds = [
+        ...new Set((poll_restaurant_ids || []).map((id) => parseInt(id, 10)).filter(Boolean)),
+      ];
       if (uniqueIds.length < 2) {
         throw new AppError('Select at least 2 restaurants to open a vote');
       }
@@ -172,7 +183,6 @@ export const sessionService = {
       return this.getSessionById(tx());
     }
 
-    // Direct Mode
     let resolvedFee = delivery_fee !== undefined ? parseFloat(delivery_fee) : 0;
     if (isNaN(resolvedFee) || resolvedFee < 0) {
       throw new AppError('Delivery fee must be a non-negative number');
@@ -272,8 +282,10 @@ export const sessionService = {
     return this.getPollState(sessionId);
   },
 
-  closePoll(sessionId, { restaurant_id, delivery_fee } = {}) {
+  closePoll(sessionId, { restaurant_id, delivery_fee } = {}, actingUserId = null) {
     const session = this.getSessionById(sessionId);
+    assertRoundLeader(session, actingUserId, 'close the poll and open ordering');
+
     if (session.status !== 'voting') {
       throw new AppError('This round is not currently in voting mode');
     }
@@ -365,10 +377,25 @@ export const sessionService = {
     };
   },
 
-  updateRoundDetails(id, { restaurant_id, leader_id, delivery_fee, delivery_split_mode }) {
+  updateRoundDetails(
+    id,
+    { restaurant_id, leader_id, delivery_fee, delivery_split_mode },
+    actingUserId = null
+  ) {
     const existing = this.getSessionById(id);
     if (existing.status === 'completed') {
       throw new AppError('Completed sessions are read-only.');
+    }
+
+    const isClaimingUnassigned =
+      !existing.leader_id &&
+      leader_id &&
+      restaurant_id === undefined &&
+      delivery_fee === undefined &&
+      delivery_split_mode === undefined;
+
+    if (!isClaimingUnassigned) {
+      assertRoundLeader(existing, actingUserId, 'update round settings');
     }
 
     let nextRestaurantId = existing.restaurant_id;
@@ -429,21 +456,24 @@ export const sessionService = {
     return this.getSessionById(id);
   },
 
-  updateSessionStatus(id, status) {
+  updateSessionStatus(id, status, actingUserId = null) {
     if (!['voting', 'active', 'locked', 'completed'].includes(status)) {
       throw new AppError('Invalid status. Allowed values: voting, active, locked, completed');
     }
-    const stmt = db.prepare('UPDATE breakfast_sessions SET status = ? WHERE id = ?');
-    const result = stmt.run(status, id);
-    if (result.changes === 0) {
-      throw new AppError('Breakfast session not found', 404);
-    }
+    const existing = this.getSessionById(id);
+    assertRoundLeader(existing, actingUserId, 'change the round status');
+
+    db.prepare('UPDATE breakfast_sessions SET status = ? WHERE id = ?').run(status, id);
     return this.getSessionById(id);
   },
 
   getSessionOverview(sessionId) {
     const session = this.getSessionById(sessionId);
     const poll = this.getPollState(sessionId);
+
+    const allMembers = db
+      .prepare('SELECT id, name, avatar_url FROM members ORDER BY name ASC')
+      .all();
 
     const restaurantMenu = session.restaurant_id
       ? db
@@ -534,6 +564,12 @@ export const sessionService = {
       };
     });
 
+    const orderedIds = new Set(orders.map((o) => o.member_id));
+    const missingMembers = allMembers.filter((m) => !orderedIds.has(m.id));
+
+    const votedIds = new Set((poll.votes || []).map((v) => v.member_id));
+    const missingVoters = allMembers.filter((m) => !votedIds.has(m.id));
+
     const totalGroupExpenses = Number((totalFoodExpensesRaw + deliveryFee).toFixed(2));
     const remainingAmount = Math.max(0, Number((totalGroupExpenses - collectedAmount).toFixed(2)));
 
@@ -572,6 +608,8 @@ export const sessionService = {
         paid_count: paidCount,
         unpaid_count: membersOrderedCount - paidCount,
         individual_expenses: individualExpenses,
+        missing_members: missingMembers,
+        missing_voters: missingVoters,
       },
     };
   },

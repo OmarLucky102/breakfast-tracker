@@ -39,7 +39,7 @@ export const sessionController = {
         mode,
         poll_restaurant_ids,
       } = req.body;
-      const leader_id = req.body.leader_id || (req.user ? req.user.id : null);
+      const leader_id = req.user ? req.user.id : req.body.leader_id || null;
       const session = sessionService.createSession({
         session_date,
         leader_id,
@@ -67,7 +67,7 @@ export const sessionController = {
   async vote(req, res, next) {
     try {
       const { restaurant_id } = req.body;
-      const member_id = req.body.member_id || (req.user ? req.user.id : null);
+      const member_id = req.user ? req.user.id : req.body.member_id || null;
       const poll = sessionService.castVote(req.params.id, { member_id, restaurant_id });
 
       broadcastEvent('vote:updated', { session_id: Number(req.params.id), poll });
@@ -84,7 +84,11 @@ export const sessionController = {
   async closePoll(req, res, next) {
     try {
       const { restaurant_id, delivery_fee } = req.body;
-      const session = sessionService.closePoll(req.params.id, { restaurant_id, delivery_fee });
+      const session = sessionService.closePoll(
+        req.params.id,
+        { restaurant_id, delivery_fee },
+        req.user?.id
+      );
 
       broadcastEvent('session:status_changed', { session });
       res.json({
@@ -100,12 +104,16 @@ export const sessionController = {
   async updateRound(req, res, next) {
     try {
       const { restaurant_id, leader_id, delivery_fee, delivery_split_mode } = req.body;
-      const session = sessionService.updateRoundDetails(req.params.id, {
-        restaurant_id,
-        leader_id,
-        delivery_fee,
-        delivery_split_mode,
-      });
+      const session = sessionService.updateRoundDetails(
+        req.params.id,
+        {
+          restaurant_id,
+          leader_id,
+          delivery_fee,
+          delivery_split_mode,
+        },
+        req.user?.id
+      );
 
       broadcastEvent('session:updated', { session });
       res.json({
@@ -121,7 +129,7 @@ export const sessionController = {
   async updateStatus(req, res, next) {
     try {
       const { status } = req.body;
-      const session = sessionService.updateSessionStatus(req.params.id, status);
+      const session = sessionService.updateSessionStatus(req.params.id, status, req.user?.id);
       const msgMap = {
         voting: 'Restaurant poll reopened',
         active: 'Ordering reopened for this round',

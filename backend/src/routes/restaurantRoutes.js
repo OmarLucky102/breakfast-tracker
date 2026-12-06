@@ -1,7 +1,9 @@
 import { Router } from 'express';
 import { restaurantController } from '../controllers/restaurantController.js';
+import { requireAuth } from '../middlewares/authMiddleware.js';
 
 const router = Router();
+router.use(requireAuth);
 
 router.get('/', restaurantController.getAll);
 router.get('/:id', restaurantController.getById);
