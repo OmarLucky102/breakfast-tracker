@@ -12,9 +12,14 @@ export const orderController = {
 
   async create(req, res, next) {
     try {
-      const { session_id, member_id, comment, items } = req.body;
+      const { session_id, comment, items } = req.body;
+      const member_id = req.body.member_id || (req.user ? req.user.id : null);
       const order = orderService.createOrder({ session_id, member_id, comment, items });
-      res.status(201).json({ success: true, data: order, message: 'Breakfast order placed successfully!' });
+      res.status(201).json({
+        success: true,
+        data: order,
+        message: 'Breakfast order placed successfully!',
+      });
     } catch (err) {
       next(err);
     }
@@ -24,7 +29,27 @@ export const orderController = {
     try {
       const { comment, items } = req.body;
       const order = orderService.updateOrder(req.params.id, { comment, items });
-      res.json({ success: true, data: order, message: 'Order updated successfully!' });
+      res.json({
+        success: true,
+        data: order,
+        message: 'Order updated successfully!',
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async updatePaid(req, res, next) {
+    try {
+      const { is_paid } = req.body;
+      const order = orderService.updatePaymentStatus(req.params.id, is_paid);
+      res.json({
+        success: true,
+        data: order,
+        message: order.is_paid
+          ? `Marked ${order.member_name}'s order as paid`
+          : `Marked ${order.member_name}'s order as unpaid`,
+      });
     } catch (err) {
       next(err);
     }
@@ -37,5 +62,5 @@ export const orderController = {
     } catch (err) {
       next(err);
     }
-  }
+  },
 };

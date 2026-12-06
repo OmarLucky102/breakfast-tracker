@@ -11,7 +11,21 @@ export const orderService = {
     const validatedItems = [];
 
     for (const item of items) {
-      const name = (item.item_name || '').trim();
+      let resolvedMenuItemId = null;
+      let name = (item.item_name || '').trim();
+      let price = item.unit_price !== undefined ? parseFloat(item.unit_price) : NaN;
+
+      if (item.menu_item_id) {
+        const menuItem = db
+          .prepare('SELECT id, name, price FROM menu_items WHERE id = ?')
+          .get(item.menu_item_id);
+        if (menuItem) {
+          resolvedMenuItemId = menuItem.id;
+          if (!name) name = menuItem.name;
+          if (isNaN(price)) price = menuItem.price;
+        }
+      }
+
       if (!name) {
         throw new AppError('Food item name cannot be empty');
       }
@@ -21,7 +35,6 @@ export const orderService = {
         throw new AppError(`Quantity for "${name}" must be a positive integer`);
       }
 
-      const price = parseFloat(item.unit_price);
       if (isNaN(price) || price < 0) {
         throw new AppError(`Unit price for "${name}" must be a non-negative number`);
       }
@@ -30,6 +43,7 @@ export const orderService = {
       calculatedTotal += itemTotal;
 
       validatedItems.push({
+        menu_item_id: resolvedMenuItemId,
         item_name: name,
         quantity: qty,
         unit_price: Number(price.toFixed(2)),
@@ -43,30 +57,47 @@ export const orderService = {
     };
   },
 
+  ensureSessionEditable(status) {
+    if (status === 'locked') {
+      throw new AppError(
+        'Ordering is currently locked by the Round Leader while placing the restaurant order.'
+      );
+    }
+    if (status === 'completed') {
+      throw new AppError('Cannot modify orders in a completed session. Completed sessions are read-only.');
+    }
+  },
+
   getOrderById(id) {
-    const order = db.prepare(`
-      SELECT 
-        o.id,
-        o.session_id,
-        o.member_id,
-        m.name as member_name,
-        o.comment,
-        o.total_price,
-        o.created_at,
-        s.session_date,
-        s.status as session_status
-      FROM orders o
-      JOIN members m ON o.member_id = m.id
-      JOIN breakfast_sessions s ON o.session_id = s.id
-      WHERE o.id = ?
-    `).get(id);
+    const order = db
+      .prepare(`
+        SELECT 
+          o.id,
+          o.session_id,
+          o.member_id,
+          m.name as member_name,
+          m.avatar_url as member_avatar_url,
+          o.comment,
+          o.total_price,
+          o.is_paid,
+          o.created_at,
+          s.session_date,
+          s.status as session_status
+        FROM orders o
+        JOIN members m ON o.member_id = m.id
+        JOIN breakfast_sessions s ON o.session_id = s.id
+        WHERE o.id = ?
+      `)
+      .get(id);
 
     if (!order) {
       throw new AppError('Order not found', 404);
     }
 
-    const items = db.prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC').all(id);
-    return { ...order, items };
+    const items = db
+      .prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC')
+      .all(id);
+    return { ...order, is_paid: Boolean(order.is_paid), items };
   },
 
   createOrder({ session_id, member_id, comment, items }) {
@@ -77,45 +108,51 @@ export const orderService = {
       throw new AppError('Member ID is required');
     }
 
-    // Check session exists and is active (Rule 7 & 8)
-    const session = db.prepare('SELECT * FROM breakfast_sessions WHERE id = ?').get(session_id);
+    const session = db
+      .prepare('SELECT * FROM breakfast_sessions WHERE id = ?')
+      .get(session_id);
     if (!session) {
       throw new AppError('Breakfast session not found', 404);
     }
-    if (session.status === 'completed') {
-      throw new AppError('Cannot add orders to a completed session. Completed sessions are read-only.');
-    }
+    this.ensureSessionEditable(session.status);
 
-    // Check member exists
     const member = db.prepare('SELECT * FROM members WHERE id = ?').get(member_id);
     if (!member) {
       throw new AppError('Member not found', 404);
     }
 
-    // Rule 1: Each member can have only one order per breakfast session
-    const existingOrder = db.prepare('SELECT id FROM orders WHERE session_id = ? AND member_id = ?').get(session_id, member_id);
+    const existingOrder = db
+      .prepare('SELECT id FROM orders WHERE session_id = ? AND member_id = ?')
+      .get(session_id, member_id);
     if (existingOrder) {
-      throw new AppError(`${member.name} already has an order in this breakfast session. You can edit their existing order instead.`);
+      throw new AppError(
+        `${member.name} already has an order in this breakfast session. You can edit their existing order instead.`
+      );
     }
 
-    // Validate and calculate items authoritatively
     const { validatedItems, calculatedTotal } = this.validateAndCalculateItems(items);
-
     const safeComment = (comment || '').trim();
 
-    // Use transaction for consistency
     const insertTransaction = db.transaction(() => {
-      const orderStmt = db.prepare(
-        'INSERT INTO orders (session_id, member_id, comment, total_price) VALUES (?, ?, ?, ?)'
-      );
-      const orderResult = orderStmt.run(session_id, member_id, safeComment, calculatedTotal);
+      const orderResult = db
+        .prepare(
+          'INSERT INTO orders (session_id, member_id, comment, total_price) VALUES (?, ?, ?, ?)'
+        )
+        .run(session_id, member_id, safeComment, calculatedTotal);
       const orderId = orderResult.lastInsertRowid;
 
       const itemStmt = db.prepare(
-        'INSERT INTO order_items (order_id, item_name, quantity, unit_price, total_price) VALUES (?, ?, ?, ?, ?)'
+        'INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, total_price) VALUES (?, ?, ?, ?, ?, ?)'
       );
       for (const it of validatedItems) {
-        itemStmt.run(orderId, it.item_name, it.quantity, it.unit_price, it.total_price);
+        itemStmt.run(
+          orderId,
+          it.menu_item_id,
+          it.item_name,
+          it.quantity,
+          it.unit_price,
+          it.total_price
+        );
       }
 
       return orderId;
@@ -126,20 +163,19 @@ export const orderService = {
   },
 
   updateOrder(orderId, { comment, items }) {
-    const existing = db.prepare(`
-      SELECT o.*, s.status as session_status 
-      FROM orders o 
-      JOIN breakfast_sessions s ON o.session_id = s.id 
-      WHERE o.id = ?
-    `).get(orderId);
+    const existing = db
+      .prepare(`
+        SELECT o.*, s.status as session_status 
+        FROM orders o 
+        JOIN breakfast_sessions s ON o.session_id = s.id 
+        WHERE o.id = ?
+      `)
+      .get(orderId);
 
     if (!existing) {
       throw new AppError('Order not found', 404);
     }
-
-    if (existing.session_status === 'completed') {
-      throw new AppError('Cannot edit an order in a completed session. Completed sessions are read-only.');
-    }
+    this.ensureSessionEditable(existing.session_status);
 
     const { validatedItems, calculatedTotal } = this.validateAndCalculateItems(items);
     const safeComment = (comment || '').trim();
@@ -151,14 +187,20 @@ export const orderService = {
         orderId
       );
 
-      // Replace items
       db.prepare('DELETE FROM order_items WHERE order_id = ?').run(orderId);
 
       const itemStmt = db.prepare(
-        'INSERT INTO order_items (order_id, item_name, quantity, unit_price, total_price) VALUES (?, ?, ?, ?, ?)'
+        'INSERT INTO order_items (order_id, menu_item_id, item_name, quantity, unit_price, total_price) VALUES (?, ?, ?, ?, ?, ?)'
       );
       for (const it of validatedItems) {
-        itemStmt.run(orderId, it.item_name, it.quantity, it.unit_price, it.total_price);
+        itemStmt.run(
+          orderId,
+          it.menu_item_id,
+          it.item_name,
+          it.quantity,
+          it.unit_price,
+          it.total_price
+        );
       }
     });
 
@@ -166,23 +208,44 @@ export const orderService = {
     return this.getOrderById(orderId);
   },
 
-  deleteOrder(orderId) {
-    const existing = db.prepare(`
-      SELECT o.*, s.status as session_status 
-      FROM orders o 
-      JOIN breakfast_sessions s ON o.session_id = s.id 
-      WHERE o.id = ?
-    `).get(orderId);
+  updatePaymentStatus(orderId, isPaid) {
+    const existing = db
+      .prepare(`
+        SELECT o.*, s.status as session_status 
+        FROM orders o 
+        JOIN breakfast_sessions s ON o.session_id = s.id 
+        WHERE o.id = ?
+      `)
+      .get(orderId);
 
     if (!existing) {
       throw new AppError('Order not found', 404);
     }
-
     if (existing.session_status === 'completed') {
-      throw new AppError('Cannot delete an order in a completed session. Completed sessions are read-only.');
+      throw new AppError('Completed sessions are read-only.');
     }
+
+    const flag = isPaid ? 1 : 0;
+    db.prepare('UPDATE orders SET is_paid = ? WHERE id = ?').run(flag, orderId);
+    return this.getOrderById(orderId);
+  },
+
+  deleteOrder(orderId) {
+    const existing = db
+      .prepare(`
+        SELECT o.*, s.status as session_status 
+        FROM orders o 
+        JOIN breakfast_sessions s ON o.session_id = s.id 
+        WHERE o.id = ?
+      `)
+      .get(orderId);
+
+    if (!existing) {
+      throw new AppError('Order not found', 404);
+    }
+    this.ensureSessionEditable(existing.session_status);
 
     db.prepare('DELETE FROM orders WHERE id = ?').run(orderId);
     return { success: true, message: 'Order deleted successfully' };
-  }
+  },
 };

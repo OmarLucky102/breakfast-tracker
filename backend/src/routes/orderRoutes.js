@@ -6,6 +6,7 @@ const router = Router();
 router.get('/:id', orderController.getById);
 router.post('/', orderController.create);
 router.put('/:id', orderController.update);
+router.patch('/:id/paid', orderController.updatePaid);
 router.delete('/:id', orderController.delete);
 
 export default router;

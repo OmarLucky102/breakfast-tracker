@@ -30,9 +30,37 @@ export const sessionController = {
 
   async create(req, res, next) {
     try {
-      const { session_date } = req.body;
-      const session = sessionService.createSession(session_date);
-      res.status(201).json({ success: true, data: session, message: 'Breakfast session created successfully' });
+      const { session_date, restaurant_id, delivery_fee } = req.body;
+      const leader_id = req.body.leader_id || (req.user ? req.user.id : null);
+      const session = sessionService.createSession({
+        session_date,
+        leader_id,
+        restaurant_id,
+        delivery_fee,
+      });
+      res.status(201).json({
+        success: true,
+        data: session,
+        message: 'Breakfast round opened successfully!',
+      });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async updateRound(req, res, next) {
+    try {
+      const { restaurant_id, leader_id, delivery_fee } = req.body;
+      const session = sessionService.updateRoundDetails(req.params.id, {
+        restaurant_id,
+        leader_id,
+        delivery_fee,
+      });
+      res.json({
+        success: true,
+        data: session,
+        message: 'Breakfast round settings updated',
+      });
     } catch (err) {
       next(err);
     }
@@ -42,10 +70,15 @@ export const sessionController = {
     try {
       const { status } = req.body;
       const session = sessionService.updateSessionStatus(req.params.id, status);
-      res.json({ 
-        success: true, 
-        data: session, 
-        message: status === 'completed' ? 'Session marked as completed' : 'Session reopened' 
+      const msgMap = {
+        active: 'Ordering reopened for this round',
+        locked: 'Orders locked! Ready to send to restaurant.',
+        completed: 'Session marked as completed',
+      };
+      res.json({
+        success: true,
+        data: session,
+        message: msgMap[status] || 'Session status updated',
       });
     } catch (err) {
       next(err);
@@ -59,5 +92,5 @@ export const sessionController = {
     } catch (err) {
       next(err);
     }
-  }
+  },
 };

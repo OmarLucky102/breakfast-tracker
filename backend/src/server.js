@@ -2,9 +2,12 @@ import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
 import { initDatabase } from './database/db.js';
+import authRoutes from './routes/authRoutes.js';
 import memberRoutes from './routes/memberRoutes.js';
+import restaurantRoutes from './routes/restaurantRoutes.js';
 import sessionRoutes from './routes/sessionRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
+import { authenticate } from './middlewares/authMiddleware.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 
 dotenv.config();
@@ -18,6 +21,7 @@ initDatabase();
 // Middlewares
 app.use(cors({ origin: true, credentials: true }));
 app.use(express.json());
+app.use(authenticate);
 
 // Request logging in development
 if (process.env.NODE_ENV !== 'production') {
@@ -33,7 +37,9 @@ app.get('/api/health', (req, res) => {
 });
 
 // Routes
+app.use('/api/auth', authRoutes);
 app.use('/api/members', memberRoutes);
+app.use('/api/restaurants', restaurantRoutes);
 app.use('/api/sessions', sessionRoutes);
 app.use('/api/orders', orderRoutes);
 
