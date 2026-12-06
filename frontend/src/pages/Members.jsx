@@ -202,9 +202,18 @@ export default function Members({ showToast }) {
                 <div>
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-3">
-                      <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-400 text-white font-black text-base flex items-center justify-center shadow-xs">
-                        {member.name.charAt(0).toUpperCase()}
-                      </div>
+                      {member.avatar_url ? (
+                        <img
+                          src={member.avatar_url}
+                          alt={member.name}
+                          className="w-11 h-11 rounded-2xl object-cover border border-amber-200 shrink-0"
+                          referrerPolicy="no-referrer"
+                        />
+                      ) : (
+                        <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-400 text-white font-black text-base flex items-center justify-center shadow-xs shrink-0">
+                          {member.name.charAt(0).toUpperCase()}
+                        </div>
+                      )}
 
                       {isEditing ? (
                         <div className="flex items-center gap-1">
@@ -230,12 +239,17 @@ export default function Members({ showToast }) {
                           </button>
                         </div>
                       ) : (
-                        <div>
-                          <h3 className="font-extrabold text-stone-900 text-base leading-tight">
-                            {member.name}
+                        <div className="min-w-0">
+                          <h3 className="font-extrabold text-stone-900 text-base leading-tight flex items-center gap-1.5">
+                            <span className="truncate">{member.name}</span>
+                            {member.google_id && (
+                              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded shrink-0">
+                                Google
+                              </span>
+                            )}
                           </h3>
-                          <span className="text-[11px] text-stone-400">
-                            Added {new Date(member.created_at).toLocaleDateString()}
+                          <span className="text-[11px] text-stone-400 block truncate">
+                            {member.email || `Added ${new Date(member.created_at).toLocaleDateString()}`}
                           </span>
                         </div>
                       )}
