@@ -14,12 +14,14 @@ import {
   Sparkles,
   UtensilsCrossed,
   Crown,
-  Lock,
   CheckCircle2,
   Phone,
+  CreditCard,
 } from 'lucide-react';
 import api from '../services/api';
 import StartRoundModal from '../components/StartRoundModal';
+import PollVotingCard from '../components/PollVotingCard';
+import { useRealtimeEvents } from '../hooks/useRealtimeEvent';
 
 export default function Dashboard({
   currentSession,
@@ -35,9 +37,9 @@ export default function Dashboard({
   const [error, setError] = useState(null);
   const [showStartRound, setShowStartRound] = useState(false);
 
-  const loadDashboardData = async () => {
+  const loadDashboardData = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
 
       const [membersRes, sessionRes] = await Promise.all([
@@ -55,15 +57,35 @@ export default function Dashboard({
         setOverview(null);
       }
     } catch (err) {
-      setError(err.message || 'Failed to load dashboard data');
+      if (!silent) {
+        setError(err.message || 'Failed to load dashboard data');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadDashboardData();
   }, [currentSession?.id]);
+
+  // Event-driven real-time sync via WebSockets (zero polling)
+  useRealtimeEvents(
+    [
+      'order:created',
+      'order:updated',
+      'order:paid_updated',
+      'order:deleted',
+      'session:created',
+      'session:updated',
+      'session:status_changed',
+      'vote:updated',
+      'member:updated',
+    ],
+    () => {
+      loadDashboardData({ silent: true });
+    }
+  );
 
   if (loading) {
     return (
@@ -75,6 +97,7 @@ export default function Dashboard({
   }
 
   const session = overview?.session || currentSession || { session_date: 'Today', status: 'active' };
+  const poll = overview?.poll || null;
   const summary = overview?.summary || {
     members_ordered_count: 0,
     total_items_count: 0,
@@ -96,7 +119,7 @@ export default function Dashboard({
             <span>{error}</span>
           </div>
           <button
-            onClick={loadDashboardData}
+            onClick={() => loadDashboardData()}
             className="px-3 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-bold text-xs transition-colors shrink-0"
           >
             Retry
@@ -113,14 +136,18 @@ export default function Dashboard({
               <Sparkles className="w-3.5 h-3.5" /> Good Morning{currentUser ? `, ${currentUser.name}` : ''}!
             </div>
             <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-              {session?.restaurant_name
-                ? `Breakfast Round: ${session.restaurant_name}`
-                : "Today's Breakfast Session"}
+              {session?.status === 'voting'
+                ? 'Breakfast Poll: Vote for Restaurant'
+                : session?.restaurant_name
+                  ? `Breakfast Round: ${session.restaurant_name}`
+                  : "Today's Breakfast Session"}
             </h1>
             <p className="text-amber-100/90 text-sm sm:text-base max-w-xl">
-              {session?.restaurant_name
-                ? 'Pick dishes directly from the restaurant menu, add notes, and let the Round Leader handle the group bill.'
-                : 'Open a breakfast round with a restaurant so everyone can order from its menu.'}
+              {session?.status === 'voting'
+                ? 'Vote for where to eat today! Once the Round Leader picks the winner, everyone can order from the menu.'
+                : session?.restaurant_name
+                  ? 'Pick dishes directly from the restaurant menu, add notes, and let the Round Leader handle the group bill.'
+                  : 'Open a breakfast round with a restaurant (or start a group vote) to begin.'}
             </p>
             <div className="flex flex-wrap items-center gap-3 pt-2 text-xs font-medium text-amber-100">
               <span className="flex items-center gap-1.5">
@@ -131,6 +158,14 @@ export default function Dashboard({
                   <span>•</span>
                   <span className="flex items-center gap-1.5 font-bold text-white">
                     <Crown className="w-4 h-4 text-yellow-200" /> Lead: {session.leader_name}
+                  </span>
+                </>
+              )}
+              {session?.leader_payment_info && (
+                <>
+                  <span>•</span>
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 text-white font-semibold">
+                    <CreditCard className="w-3.5 h-3.5" /> {session.leader_payment_info}
                   </span>
                 </>
               )}
@@ -145,23 +180,26 @@ export default function Dashboard({
               <span>•</span>
               <span
                 className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold uppercase text-[10px] ${
-                  session?.status === 'active'
-                    ? 'bg-emerald-400/30 text-emerald-100 border border-emerald-400/40'
-                    : session?.status === 'locked'
-                      ? 'bg-orange-900/40 text-orange-100 border border-orange-300/40'
-                      : 'bg-stone-800/40 text-stone-200'
+                  session?.status === 'voting'
+                    ? 'bg-yellow-300/30 text-yellow-100 border border-yellow-200/40'
+                    : session?.status === 'active'
+                      ? 'bg-emerald-400/30 text-emerald-100 border border-emerald-400/40'
+                      : session?.status === 'locked'
+                        ? 'bg-orange-900/40 text-orange-100 border border-orange-300/40'
+                        : 'bg-stone-800/40 text-stone-200'
                 }`}
               >
-                {session?.status === 'active'
-                  ? '● Ordering Open'
-                  : session?.status === 'locked'
-                    ? 'Locked (Ordering at Restaurant)'
-                    : 'Round Completed'}
+                {session?.status === 'voting'
+                  ? '● Voting Open'
+                  : session?.status === 'active'
+                    ? '● Ordering Open'
+                    : session?.status === 'locked'
+                      ? 'Locked (Ordering at Restaurant)'
+                      : 'Round Completed'}
               </span>
             </div>
           </div>
 
-          {/* Quick Actions */}
           <div className="flex flex-wrap gap-2.5 shrink-0">
             {session?.status === 'active' && (
               <button
@@ -189,6 +227,22 @@ export default function Dashboard({
           </div>
         </div>
       </div>
+
+      {/* Live Voting Poll Card when round is in Voting Mode */}
+      {session?.status === 'voting' && (
+        <PollVotingCard
+          session={session}
+          poll={poll}
+          currentUser={currentUser}
+          showToast={showToast}
+          onUpdated={(updatedSession) => {
+            if (updatedSession) {
+              onSessionChange?.(updatedSession);
+            }
+            loadDashboardData({ silent: true });
+          }}
+        />
+      )}
 
       {/* 4 Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -280,7 +334,6 @@ export default function Dashboard({
 
       {/* Main Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        {/* Submitted Orders */}
         <div className="lg:col-span-2 space-y-4">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2">
@@ -303,9 +356,15 @@ export default function Dashboard({
               <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
                 <Coffee className="w-6 h-6" />
               </div>
-              <h3 className="font-bold text-stone-800">No orders submitted yet in this round</h3>
+              <h3 className="font-bold text-stone-800">
+                {session?.status === 'voting'
+                  ? 'Waiting for restaurant vote to finish'
+                  : 'No orders submitted yet in this round'}
+              </h3>
               <p className="text-stone-500 text-xs max-w-sm mx-auto">
-                Pick your dishes from the restaurant menu and submit your breakfast order!
+                {session?.status === 'voting'
+                  ? 'Cast your vote above! Once the winner is picked, you can select your breakfast items.'
+                  : 'Pick your dishes from the restaurant menu and submit your breakfast order!'}
               </p>
               {session?.status === 'active' && (
                 <button
@@ -411,7 +470,6 @@ export default function Dashboard({
           )}
         </div>
 
-        {/* Right Col: Consolidated List & Individual Shares */}
         <div className="space-y-6">
           <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-sm space-y-4">
             <div className="flex items-center justify-between pb-3 border-b border-stone-100">
@@ -464,6 +522,12 @@ export default function Dashboard({
             <h3 className="font-extrabold text-stone-900 text-sm">
               Member Bills {summary.delivery_fee > 0 ? '(incl. Delivery)' : ''}
             </h3>
+            {session?.leader_payment_info && (
+              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200/70 text-[11px] text-amber-950 font-medium">
+                Send to <span className="font-bold">{session.leader_name}:</span>{' '}
+                <span className="font-black">{session.leader_payment_info}</span>
+              </div>
+            )}
             {summary.individual_expenses.length === 0 ? (
               <p className="text-xs text-stone-400 text-center py-3">No expenses recorded yet</p>
             ) : (
@@ -492,7 +556,7 @@ export default function Dashboard({
         showToast={showToast}
         onCreated={(newSess) => {
           onSessionChange?.(newSess);
-          setCurrentPage('overview');
+          setCurrentPage(newSess.status === 'voting' ? 'dashboard' : 'overview');
         }}
       />
     </div>

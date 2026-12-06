@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import api from '../services/api';
 import StartRoundModal from '../components/StartRoundModal';
+import { useRealtimeEvents } from '../hooks/useRealtimeEvent';
 
 export default function History({
   onSelectSession,
@@ -22,21 +23,37 @@ export default function History({
   const [selectedSessionDetails, setSelectedSessionDetails] = useState(null);
   const [showNewModal, setShowNewModal] = useState(false);
 
-  const loadSessions = async () => {
+  const loadSessions = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await api.getSessions();
       setSessions(res.data || []);
     } catch (err) {
-      showToast(err.message || 'Failed to load session history', 'error');
+      if (!silent) {
+        showToast(err.message || 'Failed to load session history', 'error');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadSessions();
   }, []);
+
+  useRealtimeEvents(
+    [
+      'session:created',
+      'session:updated',
+      'session:status_changed',
+      'order:created',
+      'order:paid_updated',
+      'order:deleted',
+    ],
+    () => {
+      loadSessions({ silent: true });
+    }
+  );
 
   const handleViewSessionDetails = async (sessionId) => {
     try {

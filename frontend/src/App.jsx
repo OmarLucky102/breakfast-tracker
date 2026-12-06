@@ -9,6 +9,8 @@ import Restaurants from './pages/Restaurants';
 import History from './pages/History';
 import Members from './pages/Members';
 import api, { getAuthToken, setAuthToken } from './services/api';
+import realtime from './services/realtime';
+import { useRealtimeEvents } from './hooks/useRealtimeEvent';
 
 export default function App() {
   const [currentUser, setCurrentUser] = useState(null);
@@ -19,6 +21,7 @@ export default function App() {
   const [toasts, setToasts] = useState([]);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [appLoading, setAppLoading] = useState(false);
+  const [wsStatus, setWsStatus] = useState('disconnected');
 
   const showToast = (message, type = 'success') => {
     const id = Date.now() + Math.random().toString(36).substring(2, 9);
@@ -63,16 +66,38 @@ export default function App() {
     }
   };
 
+  // Manage WebSocket lifecycle when authenticated
   useEffect(() => {
+    const unsubscribeStatus = realtime.onStatusChange(setWsStatus);
+
     if (currentUser) {
       loadCurrentSession();
+      realtime.connect();
+    } else {
+      realtime.disconnect();
     }
+
+    return () => {
+      unsubscribeStatus();
+      realtime.disconnect();
+    };
   }, [currentUser]);
+
+  // Listen to global session events so every client stays synced immediately
+  useRealtimeEvents(['session:created', 'session:updated', 'session:status_changed'], (data, msg) => {
+    if (!data?.session) return;
+    if (msg.type === 'session:created') {
+      setCurrentSession(data.session);
+    } else if (!currentSession || data.session.id === currentSession.id) {
+      setCurrentSession(data.session);
+    }
+  });
 
   const handleLogout = async () => {
     try {
       await api.logout().catch(() => {});
     } finally {
+      realtime.disconnect();
       setAuthToken(null);
       setCurrentUser(null);
       setCurrentSession(null);
@@ -122,6 +147,7 @@ export default function App() {
         }}
         currentSession={currentSession}
         currentUser={currentUser}
+        wsStatus={wsStatus}
         onLogout={handleLogout}
         mobileOpen={mobileOpen}
         setMobileOpen={setMobileOpen}
@@ -168,9 +194,7 @@ export default function App() {
               />
             )}
 
-            {currentPage === 'restaurants' && (
-              <Restaurants showToast={showToast} />
-            )}
+            {currentPage === 'restaurants' && <Restaurants showToast={showToast} />}
 
             {currentPage === 'history' && (
               <History

@@ -1,51 +1,54 @@
 import React, { useState, useEffect } from 'react';
-import { 
-  Users, 
-  UserPlus, 
-  Edit2, 
-  Trash2, 
-  Check, 
-  X, 
-  ShoppingBag, 
-  TrendingUp, 
-  AlertCircle,
-  Search
+import {
+  Users,
+  UserPlus,
+  Edit2,
+  Trash2,
+  Check,
+  X,
+  Search,
+  CreditCard,
 } from 'lucide-react';
 import api from '../services/api';
+import { useRealtimeEvents } from '../hooks/useRealtimeEvent';
 
-export default function Members({ showToast }) {
+export default function Members({ currentUser, showToast }) {
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
 
-  // Add Member
   const [newName, setNewName] = useState('');
+  const [newPaymentInfo, setNewPaymentInfo] = useState('');
   const [adding, setAdding] = useState(false);
 
-  // Edit Member Inline
   const [editingId, setEditingId] = useState(null);
   const [editingName, setEditingName] = useState('');
+  const [editingPaymentInfo, setEditingPaymentInfo] = useState('');
   const [updating, setUpdating] = useState(false);
 
-  // Deleting Member
   const [deletingId, setDeletingId] = useState(null);
 
-  const loadMembers = async () => {
+  const loadMembers = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await api.getMembers();
       setMembers(res.data || []);
     } catch (err) {
-      console.error('Failed to load members:', err);
-      showToast(err.message || 'Failed to load members', 'error');
+      if (!silent) {
+        showToast(err.message || 'Failed to load members', 'error');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadMembers();
   }, []);
+
+  useRealtimeEvents(['member:updated', 'order:created', 'order:deleted'], () => {
+    loadMembers({ silent: true });
+  });
 
   const handleAddMember = async (e) => {
     e.preventDefault();
@@ -54,10 +57,11 @@ export default function Members({ showToast }) {
 
     try {
       setAdding(true);
-      await api.createMember(trimmed);
+      await api.createMember(trimmed, newPaymentInfo.trim());
       setNewName('');
+      setNewPaymentInfo('');
       showToast(`Member "${trimmed}" added to breakfast group!`, 'success');
-      loadMembers();
+      loadMembers({ silent: true });
     } catch (err) {
       showToast(err.message || 'Failed to add member', 'error');
     } finally {
@@ -68,11 +72,13 @@ export default function Members({ showToast }) {
   const startEdit = (member) => {
     setEditingId(member.id);
     setEditingName(member.name);
+    setEditingPaymentInfo(member.payment_info || '');
   };
 
   const cancelEdit = () => {
     setEditingId(null);
     setEditingName('');
+    setEditingPaymentInfo('');
   };
 
   const handleUpdateMember = async (id) => {
@@ -84,10 +90,13 @@ export default function Members({ showToast }) {
 
     try {
       setUpdating(true);
-      await api.updateMember(id, trimmed);
-      showToast('Member name updated successfully', 'success');
+      await api.updateMember(id, {
+        name: trimmed,
+        payment_info: editingPaymentInfo.trim(),
+      });
+      showToast('Member updated successfully', 'success');
       setEditingId(null);
-      loadMembers();
+      loadMembers({ silent: true });
     } catch (err) {
       showToast(err.message || 'Failed to update member', 'error');
     } finally {
@@ -104,7 +113,7 @@ export default function Members({ showToast }) {
       setDeletingId(member.id);
       await api.deleteMember(member.id);
       showToast(`Member "${member.name}" removed`, 'success');
-      loadMembers();
+      loadMembers({ silent: true });
     } catch (err) {
       showToast(err.message || 'Failed to delete member', 'error');
     } finally {
@@ -119,7 +128,7 @@ export default function Members({ showToast }) {
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh] gap-3">
-        <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin"></div>
+        <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
         <p className="text-stone-500 font-medium text-sm">Loading group members...</p>
       </div>
     );
@@ -127,30 +136,34 @@ export default function Members({ showToast }) {
 
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-16">
-      {/* Header */}
       <div>
         <h1 className="text-2xl sm:text-3xl font-black text-stone-900 tracking-tight flex items-center gap-2.5">
           <Users className="w-7 h-7 text-amber-600" />
           Breakfast Group Members
         </h1>
         <p className="text-stone-500 text-sm mt-1">
-          Manage the group of friends ordering breakfast together.
+          Manage group friends and save InstaPay / Vodafone Cash handles for when you lead a round.
         </p>
       </div>
 
       {/* Add Member Bar */}
       <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200/80 shadow-sm">
         <form onSubmit={handleAddMember} className="flex flex-col sm:flex-row gap-3">
-          <div className="flex-1 relative">
-            <input
-              type="text"
-              placeholder="Enter new friend's name (e.g. Mostafa, Layla)..."
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              className="w-full px-4 py-3 rounded-2xl border border-stone-200 bg-stone-50/50 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white transition-all"
-              required
-            />
-          </div>
+          <input
+            type="text"
+            placeholder="Friend's name (e.g. Mostafa)..."
+            value={newName}
+            onChange={(e) => setNewName(e.target.value)}
+            className="flex-1 px-4 py-3 rounded-2xl border border-stone-200 bg-stone-50/50 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white transition-all"
+            required
+          />
+          <input
+            type="text"
+            placeholder="InstaPay / Vodafone Cash (optional)"
+            value={newPaymentInfo}
+            onChange={(e) => setNewPaymentInfo(e.target.value)}
+            className="flex-1 px-4 py-3 rounded-2xl border border-stone-200 bg-stone-50/50 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white transition-all"
+          />
           <button
             type="submit"
             disabled={adding || !newName.trim()}
@@ -193,15 +206,18 @@ export default function Members({ showToast }) {
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
           {filteredMembers.map((member) => {
             const isEditing = editingId === member.id;
+            const isSelf = currentUser?.id === member.id;
 
             return (
               <div
                 key={member.id}
-                className="bg-white rounded-3xl p-5 border border-stone-200/80 shadow-sm hover:shadow transition-all space-y-4 flex flex-col justify-between"
+                className={`bg-white rounded-3xl p-5 border shadow-sm hover:shadow transition-all space-y-4 flex flex-col justify-between ${
+                  isSelf ? 'border-amber-300 ring-1 ring-amber-200' : 'border-stone-200/80'
+                }`}
               >
                 <div>
                   <div className="flex items-start justify-between gap-2">
-                    <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-3 min-w-0">
                       {member.avatar_url ? (
                         <img
                           src={member.avatar_url}
@@ -216,32 +232,46 @@ export default function Members({ showToast }) {
                       )}
 
                       {isEditing ? (
-                        <div className="flex items-center gap-1">
+                        <div className="flex-1 space-y-1.5">
                           <input
                             type="text"
                             value={editingName}
                             onChange={(e) => setEditingName(e.target.value)}
-                            className="px-2 py-1 rounded-lg border border-amber-400 text-sm font-bold w-32 focus:outline-none"
+                            className="w-full px-2 py-1 rounded-lg border border-amber-400 text-xs font-bold focus:outline-none"
                             autoFocus
                           />
-                          <button
-                            onClick={() => handleUpdateMember(member.id)}
-                            disabled={updating}
-                            className="p-1 rounded bg-emerald-500 text-white hover:bg-emerald-600"
-                          >
-                            <Check className="w-3.5 h-3.5" />
-                          </button>
-                          <button
-                            onClick={cancelEdit}
-                            className="p-1 rounded bg-stone-200 text-stone-600 hover:bg-stone-300"
-                          >
-                            <X className="w-3.5 h-3.5" />
-                          </button>
+                          <input
+                            type="text"
+                            placeholder="InstaPay / Cash info"
+                            value={editingPaymentInfo}
+                            onChange={(e) => setEditingPaymentInfo(e.target.value)}
+                            className="w-full px-2 py-1 rounded-lg border border-stone-200 text-xs focus:outline-none"
+                          />
+                          <div className="flex items-center gap-1">
+                            <button
+                              onClick={() => handleUpdateMember(member.id)}
+                              disabled={updating}
+                              className="px-2 py-1 rounded bg-emerald-500 text-white hover:bg-emerald-600 text-[11px] font-bold flex items-center gap-1"
+                            >
+                              <Check className="w-3 h-3" /> Save
+                            </button>
+                            <button
+                              onClick={cancelEdit}
+                              className="px-2 py-1 rounded bg-stone-200 text-stone-600 hover:bg-stone-300 text-[11px] font-bold flex items-center gap-1"
+                            >
+                              <X className="w-3 h-3" /> Cancel
+                            </button>
+                          </div>
                         </div>
                       ) : (
                         <div className="min-w-0">
                           <h3 className="font-extrabold text-stone-900 text-base leading-tight flex items-center gap-1.5">
                             <span className="truncate">{member.name}</span>
+                            {isSelf && (
+                              <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded shrink-0">
+                                You
+                              </span>
+                            )}
                             {member.google_id && (
                               <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded shrink-0">
                                 Google
@@ -256,11 +286,11 @@ export default function Members({ showToast }) {
                     </div>
 
                     {!isEditing && (
-                      <div className="flex items-center gap-1">
+                      <div className="flex items-center gap-1 shrink-0">
                         <button
                           onClick={() => startEdit(member)}
                           className="p-1.5 text-stone-400 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors"
-                          title="Edit member name"
+                          title="Edit member & payment handle"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
                         </button>
@@ -276,7 +306,13 @@ export default function Members({ showToast }) {
                     )}
                   </div>
 
-                  {/* Member Stats */}
+                  {member.payment_info && !isEditing && (
+                    <div className="mt-3 px-2.5 py-1.5 rounded-xl bg-emerald-50/70 border border-emerald-200/60 text-[11px] font-semibold text-emerald-900 flex items-center gap-1.5 truncate">
+                      <CreditCard className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span className="truncate">{member.payment_info}</span>
+                    </div>
+                  )}
+
                   <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
                     <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-100">
                       <span className="text-[10px] font-bold text-stone-400 uppercase">Orders</span>
@@ -287,7 +323,8 @@ export default function Members({ showToast }) {
                     <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-100">
                       <span className="text-[10px] font-bold text-stone-400 uppercase">Spent</span>
                       <p className="text-base font-black text-stone-800 mt-0.5">
-                        {member.total_spent || 0} <span className="text-[10px] font-bold text-amber-700">EGP</span>
+                        {member.total_spent || 0}{' '}
+                        <span className="text-[10px] font-bold text-amber-700">EGP</span>
                       </p>
                     </div>
                   </div>

@@ -24,9 +24,14 @@ import {
   Unlock,
   Truck,
   Wallet,
+  Copy,
+  CreditCard,
 } from 'lucide-react';
 import api from '../services/api';
 import StartRoundModal from '../components/StartRoundModal';
+import PollVotingCard from '../components/PollVotingCard';
+import { buildWhatsAppSummary } from '../utils/whatsappFormatter';
+import { useRealtimeEvents } from '../hooks/useRealtimeEvent';
 
 export default function OrderOverview({
   currentSession,
@@ -44,15 +49,14 @@ export default function OrderOverview({
   const [updatingStatus, setUpdatingStatus] = useState(false);
   const [deletingOrderId, setDeletingOrderId] = useState(null);
 
-  // Round controls state
   const [deliveryFeeInput, setDeliveryFeeInput] = useState('0');
   const [savingRound, setSavingRound] = useState(false);
   const [showNewRoundModal, setShowNewRoundModal] = useState(false);
 
-  const fetchOverview = async (sessionId) => {
+  const fetchOverview = async (sessionId, { silent = false } = {}) => {
     if (!sessionId) return;
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       setError(null);
       const [ovRes, restRes] = await Promise.all([
         api.getSessionOverview(sessionId),
@@ -62,9 +66,11 @@ export default function OrderOverview({
       setRestaurants(restRes.data || []);
       setDeliveryFeeInput(String(ovRes.data?.session?.delivery_fee ?? 0));
     } catch (err) {
-      setError(err.message || 'Failed to load session overview');
+      if (!silent) {
+        setError(err.message || 'Failed to load session overview');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
@@ -73,6 +79,25 @@ export default function OrderOverview({
       fetchOverview(currentSession.id);
     }
   }, [currentSession?.id]);
+
+  // Event-driven real-time sync via WebSockets
+  useRealtimeEvents(
+    [
+      'order:created',
+      'order:updated',
+      'order:paid_updated',
+      'order:deleted',
+      'session:updated',
+      'session:status_changed',
+      'vote:updated',
+      'restaurant:updated',
+    ],
+    () => {
+      if (currentSession?.id) {
+        fetchOverview(currentSession.id, { silent: true });
+      }
+    }
+  );
 
   const toggleCheckItem = (name) => {
     setCheckedItems((prev) => ({ ...prev, [name]: !prev[name] }));
@@ -85,7 +110,7 @@ export default function OrderOverview({
       const res = await api.updateSessionStatus(overview.session.id, nextStatus);
       showToast(res.message || 'Round status updated', 'success');
       onSessionChange(res.data);
-      fetchOverview(res.data.id);
+      fetchOverview(res.data.id, { silent: true });
     } catch (err) {
       showToast(err.message || 'Failed to update status', 'error');
     } finally {
@@ -100,7 +125,7 @@ export default function OrderOverview({
       const res = await api.updateSessionRound(overview.session.id, updates);
       showToast(res.message || 'Round updated', 'success');
       onSessionChange(res.data);
-      fetchOverview(res.data.id);
+      fetchOverview(res.data.id, { silent: true });
     } catch (err) {
       showToast(err.message || 'Failed to update round settings', 'error');
     } finally {
@@ -112,7 +137,7 @@ export default function OrderOverview({
     try {
       const res = await api.updateOrderPaid(order.order_id, !order.is_paid);
       showToast(res.message, 'success');
-      fetchOverview(overview.session.id);
+      fetchOverview(overview.session.id, { silent: true });
     } catch (err) {
       showToast(err.message || 'Failed to update payment status', 'error');
     }
@@ -124,11 +149,28 @@ export default function OrderOverview({
       setDeletingOrderId(orderId);
       await api.deleteOrder(orderId);
       showToast(`Order for ${memberName} removed`, 'success');
-      fetchOverview(overview.session.id);
+      fetchOverview(overview.session.id, { silent: true });
     } catch (err) {
       showToast(err.message || 'Failed to delete order', 'error');
     } finally {
       setDeletingOrderId(null);
+    }
+  };
+
+  const handleCopyWhatsApp = async () => {
+    if (!overview) return;
+    const text = buildWhatsAppSummary({
+      session: overview.session,
+      consolidatedList: overview.consolidated_list,
+      orders: overview.orders,
+      summary: overview.summary,
+    });
+
+    try {
+      await navigator.clipboard.writeText(text);
+      showToast('Copied order summary for WhatsApp!', 'success');
+    } catch {
+      showToast('Could not copy automatically. Please check clipboard permissions.', 'error');
     }
   };
 
@@ -161,14 +203,14 @@ export default function OrderOverview({
     );
   }
 
-  const { session, orders, consolidated_list: consolidatedList, summary } = overview;
+  const { session, poll, orders, consolidated_list: consolidatedList, summary } = overview;
+  const isVoting = session.status === 'voting';
   const isActive = session.status === 'active';
   const isLocked = session.status === 'locked';
   const isCompleted = session.status === 'completed';
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-16">
-      {/* Printable Header */}
       <div className="hidden print-only mb-6 border-b pb-4">
         <div className="flex justify-between items-center">
           <div>
@@ -208,6 +250,15 @@ export default function OrderOverview({
 
           <div className="flex flex-wrap items-center gap-2">
             <button
+              onClick={handleCopyWhatsApp}
+              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-900 border border-emerald-200 text-xs font-bold transition-all"
+              title="Copy formatted summary for WhatsApp"
+            >
+              <Copy className="w-4 h-4 text-emerald-700" />
+              <span>Copy for WhatsApp</span>
+            </button>
+
+            <button
               onClick={() => window.print()}
               className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-800 text-xs font-bold transition-all"
             >
@@ -215,7 +266,7 @@ export default function OrderOverview({
               <span>Print Sheet</span>
             </button>
 
-            {!isCompleted && (
+            {!isCompleted && !isVoting && (
               <button
                 onClick={() => handleSetStatus(isActive ? 'locked' : 'active')}
                 disabled={updatingStatus}
@@ -237,25 +288,27 @@ export default function OrderOverview({
               </button>
             )}
 
-            <button
-              onClick={() => handleSetStatus(isCompleted ? 'active' : 'completed')}
-              disabled={updatingStatus}
-              className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-xs ${
-                !isCompleted
-                  ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                  : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
-              }`}
-            >
-              {!isCompleted ? (
-                <>
-                  <CheckCircle2 className="w-4 h-4" /> Complete Round
-                </>
-              ) : (
-                <>
-                  <RotateCcw className="w-4 h-4" /> Reopen Round
-                </>
-              )}
-            </button>
+            {!isVoting && (
+              <button
+                onClick={() => handleSetStatus(isCompleted ? 'active' : 'completed')}
+                disabled={updatingStatus}
+                className={`flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-bold transition-all shadow-xs ${
+                  !isCompleted
+                    ? 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                    : 'bg-amber-100 hover:bg-amber-200 text-amber-900 border border-amber-300'
+                }`}
+              >
+                {!isCompleted ? (
+                  <>
+                    <CheckCircle2 className="w-4 h-4" /> Complete Round
+                  </>
+                ) : (
+                  <>
+                    <RotateCcw className="w-4 h-4" /> Reopen Round
+                  </>
+                )}
+              </button>
+            )}
 
             <button
               onClick={() => setShowNewRoundModal(true)}
@@ -275,21 +328,24 @@ export default function OrderOverview({
             </span>
             <span
               className={`px-2.5 py-0.5 rounded-full font-bold uppercase text-[10px] ${
-                isActive
-                  ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                  : isLocked
-                    ? 'bg-orange-50 text-orange-800 border border-orange-200'
-                    : 'bg-stone-100 text-stone-600 border border-stone-200'
+                isVoting
+                  ? 'bg-amber-100 text-amber-900 border border-amber-300'
+                  : isActive
+                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                    : isLocked
+                      ? 'bg-orange-50 text-orange-800 border border-orange-200'
+                      : 'bg-stone-100 text-stone-600 border border-stone-200'
               }`}
             >
-              {isActive
-                ? '● Active Ordering'
-                : isLocked
-                  ? '🔒 Locked for Restaurant'
-                  : 'Completed (Read-Only)'}
+              {isVoting
+                ? '● Voting Open'
+                : isActive
+                  ? '● Active Ordering'
+                  : isLocked
+                    ? '🔒 Locked for Restaurant'
+                    : 'Completed (Read-Only)'}
             </span>
 
-            {/* Round Leader Pill */}
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-950 font-bold">
               <Crown className="w-3.5 h-3.5 text-amber-600" />
               Lead: {session.leader_name || 'Unassigned'}
@@ -304,6 +360,13 @@ export default function OrderOverview({
               )}
             </span>
 
+            {session.leader_payment_info && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-900 font-bold">
+                <CreditCard className="w-3.5 h-3.5 text-emerald-600" />
+                {session.leader_payment_info}
+              </span>
+            )}
+
             {session.restaurant_phone && (
               <span className="inline-flex items-center gap-1 text-stone-600 font-semibold">
                 <Phone className="w-3.5 h-3.5 text-amber-600" /> {session.restaurant_phone}
@@ -311,8 +374,7 @@ export default function OrderOverview({
             )}
           </div>
 
-          {/* Restaurant & Delivery Fee Inline Controls */}
-          {!isCompleted && (
+          {!isCompleted && !isVoting && (
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5">
                 <UtensilsCrossed className="w-3.5 h-3.5 text-amber-600" />
@@ -334,6 +396,19 @@ export default function OrderOverview({
                   ))}
                 </select>
               </div>
+
+              <select
+                value={session.delivery_split_mode || 'equal'}
+                disabled={savingRound}
+                onChange={(e) =>
+                  handleUpdateRoundSettings({ delivery_split_mode: e.target.value })
+                }
+                className="px-2.5 py-1.5 rounded-xl border border-stone-200 bg-stone-50 font-bold text-xs text-stone-800 focus:outline-none focus:ring-1 focus:ring-amber-500"
+                title="How to split delivery fee"
+              >
+                <option value="equal">Split: Equal</option>
+                <option value="proportional">Split: Proportional</option>
+              </select>
 
               <div className="flex items-center gap-1.5">
                 <Truck className="w-3.5 h-3.5 text-amber-600" />
@@ -361,6 +436,24 @@ export default function OrderOverview({
           )}
         </div>
       </div>
+
+      {/* Voting Card if round is in Voting Mode */}
+      {isVoting && (
+        <PollVotingCard
+          session={session}
+          poll={poll}
+          currentUser={currentUser}
+          showToast={showToast}
+          onUpdated={(updatedSession) => {
+            if (updatedSession) {
+              onSessionChange(updatedSession);
+              fetchOverview(updatedSession.id, { silent: true });
+            } else {
+              fetchOverview(session.id, { silent: true });
+            }
+          }}
+        />
+      )}
 
       {/* 4 Summary Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
@@ -427,7 +520,7 @@ export default function OrderOverview({
         <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-sm">
           <div className="flex items-center justify-between">
             <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
-              Delivery Split
+              Delivery ({summary.delivery_split_mode === 'proportional' ? 'Proportional' : 'Equal'})
             </span>
             <div className="w-9 h-9 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
               <Users className="w-5 h-5" />
@@ -435,9 +528,13 @@ export default function OrderOverview({
           </div>
           <div className="mt-2 flex items-baseline gap-1.5">
             <span className="text-3xl font-black text-stone-900">
-              {summary.delivery_share_per_member}
+              {summary.delivery_split_mode === 'proportional'
+                ? `${summary.delivery_fee}`
+                : `${summary.delivery_share_per_member}`}
             </span>
-            <span className="text-sm font-bold text-amber-700">EGP / person</span>
+            <span className="text-sm font-bold text-amber-700">
+              {summary.delivery_split_mode === 'proportional' ? 'EGP total' : 'EGP / person'}
+            </span>
           </div>
           <p className="mt-1 text-xs text-stone-400 font-medium">
             Split across {orders.length} members
@@ -538,7 +635,9 @@ export default function OrderOverview({
                   <td className="py-2 px-4 text-center font-bold">
                     {summary.total_items_count} items
                   </td>
-                  <td className="py-2 px-4 text-right font-semibold">Delivery: {summary.delivery_fee} EGP</td>
+                  <td className="py-2 px-4 text-right font-semibold">
+                    Delivery: {summary.delivery_fee} EGP
+                  </td>
                   <td className="py-2 px-4 text-right font-bold text-stone-800">
                     {summary.total_food_expenses} EGP
                   </td>
@@ -580,7 +679,9 @@ export default function OrderOverview({
         {orders.length === 0 ? (
           <div className="bg-white rounded-3xl p-10 border border-dashed border-stone-300 text-center space-y-3">
             <p className="text-stone-500 text-sm">
-              No member orders have been submitted for this round yet.
+              {isVoting
+                ? 'Voting is open — ordering starts as soon as the winning restaurant is picked.'
+                : 'No member orders have been submitted for this round yet.'}
             </p>
             {isActive && (
               <button
@@ -710,7 +811,6 @@ export default function OrderOverview({
                   ) : null}
                 </div>
 
-                {/* Member Total Footer */}
                 <div className="mt-4 pt-3 border-t border-stone-100 flex items-center justify-between">
                   <div className="text-xs text-stone-500">
                     <span className="font-semibold">Total for {order.member_name}</span>

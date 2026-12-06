@@ -11,8 +11,11 @@ import {
   UtensilsCrossed,
   Crown,
   Lock,
+  RotateCcw,
+  Vote,
 } from 'lucide-react';
 import api from '../services/api';
+import { useRealtimeEvents } from '../hooks/useRealtimeEvent';
 
 const FALLBACK_POPULAR_ITEMS = [
   { name: 'Foul', defaultPrice: 30 },
@@ -37,6 +40,7 @@ export default function PlaceOrder({
   const [existingOrders, setExistingOrders] = useState([]);
   const [restaurantMenu, setRestaurantMenu] = useState([]);
   const [roundSession, setRoundSession] = useState(currentSession);
+  const [lastOrder, setLastOrder] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState(null);
@@ -51,29 +55,6 @@ export default function PlaceOrder({
   const [showAddMember, setShowAddMember] = useState(false);
   const [newMemberName, setNewMemberName] = useState('');
   const [addingMember, setAddingMember] = useState(false);
-
-  useEffect(() => {
-    loadInitialData();
-  }, [currentSession?.id]);
-
-  useEffect(() => {
-    if (editingOrder) {
-      setSelectedMemberId(editingOrder.member_id.toString());
-      setComment(editingOrder.comment || '');
-      if (editingOrder.items && editingOrder.items.length > 0) {
-        setItems(
-          editingOrder.items.map((it) => ({
-            menu_item_id: it.menu_item_id || null,
-            item_name: it.item_name,
-            quantity: it.quantity,
-            unit_price: it.unit_price,
-          }))
-        );
-      }
-    } else if (currentUser) {
-      setSelectedMemberId(currentUser.id.toString());
-    }
-  }, [editingOrder, currentUser]);
 
   const loadInitialData = async () => {
     try {
@@ -125,6 +106,68 @@ export default function PlaceOrder({
     } finally {
       setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    loadInitialData();
+  }, [currentSession?.id]);
+
+  // Real-time menu or round updates via WebSocket
+  useRealtimeEvents(
+    ['session:updated', 'session:status_changed', 'restaurant:updated', 'order:created', 'order:deleted'],
+    () => {
+      loadInitialData();
+    }
+  );
+
+  // Fetch member's previous order for 1-click "Repeat My Last Order"
+  useEffect(() => {
+    if (!selectedMemberId || editingOrder) {
+      setLastOrder(null);
+      return;
+    }
+
+    api
+      .getLastOrder(selectedMemberId, roundSession?.restaurant_id || null, roundSession?.id || null)
+      .then((res) => {
+        setLastOrder(res.data || null);
+      })
+      .catch(() => setLastOrder(null));
+  }, [selectedMemberId, roundSession?.restaurant_id, roundSession?.id, editingOrder]);
+
+  useEffect(() => {
+    if (editingOrder) {
+      setSelectedMemberId(editingOrder.member_id.toString());
+      setComment(editingOrder.comment || '');
+      if (editingOrder.items && editingOrder.items.length > 0) {
+        setItems(
+          editingOrder.items.map((it) => ({
+            menu_item_id: it.menu_item_id || null,
+            item_name: it.item_name,
+            quantity: it.quantity,
+            unit_price: it.unit_price,
+          }))
+        );
+      }
+    } else if (currentUser) {
+      setSelectedMemberId(currentUser.id.toString());
+    }
+  }, [editingOrder, currentUser]);
+
+  const handleRepeatLastOrder = () => {
+    if (!lastOrder || !lastOrder.items?.length) return;
+    setItems(
+      lastOrder.items.map((it) => ({
+        menu_item_id: it.menu_item_id || null,
+        item_name: it.item_name,
+        quantity: it.quantity,
+        unit_price: it.unit_price,
+      }))
+    );
+    if (lastOrder.comment) {
+      setComment(lastOrder.comment);
+    }
+    showToast('Loaded your last order items!', 'success');
   };
 
   const handleAddFromMenu = (menuItem) => {
@@ -221,7 +264,9 @@ export default function PlaceOrder({
       ? existingOrders.find((o) => o.member_id === parseInt(selectedMemberId, 10))
       : null;
 
-  const isRoundBlocked = roundSession?.status === 'locked' || roundSession?.status === 'completed';
+  const isVoting = roundSession?.status === 'voting';
+  const isRoundBlocked =
+    isVoting || roundSession?.status === 'locked' || roundSession?.status === 'completed';
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -233,6 +278,10 @@ export default function PlaceOrder({
     }
     if (!roundSession?.id) {
       setFormError('No active breakfast round available');
+      return;
+    }
+    if (isVoting) {
+      setFormError('Restaurant voting is in progress. Vote first before placing orders!');
       return;
     }
     if (roundSession.status === 'locked') {
@@ -303,7 +352,6 @@ export default function PlaceOrder({
     );
   }
 
-  // Group restaurant menu by category
   const groupedMenu = restaurantMenu.reduce((acc, item) => {
     const cat = item.category || 'Main';
     if (!acc[cat]) acc[cat] = [];
@@ -313,7 +361,6 @@ export default function PlaceOrder({
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-16">
-      {/* Header */}
       <div className="flex items-center justify-between">
         <div className="space-y-1">
           <button
@@ -358,7 +405,28 @@ export default function PlaceOrder({
         )}
       </div>
 
-      {isRoundBlocked && (
+      {isVoting && (
+        <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-start gap-3">
+            <Vote className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <div className="text-xs space-y-1">
+              <p className="font-bold">Restaurant voting is currently open!</p>
+              <p className="text-amber-800">
+                Cast your vote for today's restaurant first. Ordering unlocks once the Round Leader picks the winner.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setCurrentPage('dashboard')}
+            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shrink-0"
+          >
+            Go Vote Now &rarr;
+          </button>
+        </div>
+      )}
+
+      {!isVoting && isRoundBlocked && (
         <div className="p-4 rounded-2xl bg-orange-50 border border-orange-200 text-orange-950 flex items-start gap-3">
           <Lock className="w-5 h-5 text-orange-600 shrink-0 mt-0.5" />
           <div className="text-xs space-y-1">
@@ -490,6 +558,30 @@ export default function PlaceOrder({
             </div>
           )}
 
+          {/* Repeat Last Order Button */}
+          {lastOrder && !editingOrder && !existingOrderForSelected && (
+            <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="text-xs text-emerald-950">
+                <span className="font-bold">The Usual: </span>
+                <span className="text-emerald-800">
+                  {lastOrder.items.map((it) => `${it.quantity}× ${it.item_name}`).join(', ')}
+                </span>
+                {lastOrder.restaurant_name && (
+                  <span className="text-[11px] text-emerald-700 ml-1">
+                    ({lastOrder.restaurant_name})
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleRepeatLastOrder}
+                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 transition-colors"
+              >
+                <RotateCcw className="w-3.5 h-3.5" /> Repeat My Last Order
+              </button>
+            </div>
+          )}
+
           {existingOrderForSelected && (
             <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-3">
               <Info className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
@@ -510,7 +602,7 @@ export default function PlaceOrder({
           )}
         </div>
 
-        {/* Step 2: Restaurant Menu Picker (or Fallback Favorites) */}
+        {/* Step 2: Restaurant Menu Picker */}
         <div className="bg-white rounded-2xl p-5 sm:p-6 border border-stone-200/80 shadow-sm space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-stone-100">
             <div>
@@ -599,7 +691,7 @@ export default function PlaceOrder({
             </div>
           )}
 
-          {/* Selected Order Items Rows */}
+          {/* Selected Order Items */}
           <div className="space-y-3 pt-2 border-t border-stone-100">
             <span className="text-xs font-bold text-stone-700">Your Selected Items:</span>
             {items.map((item, index) => {

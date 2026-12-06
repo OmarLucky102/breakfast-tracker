@@ -11,6 +11,7 @@ import {
   PlusCircle,
 } from 'lucide-react';
 import api from '../services/api';
+import { useRealtimeEvents } from '../hooks/useRealtimeEvent';
 
 const CATEGORIES = ['Sandwiches', 'Plates', 'Sides', 'Drinks', 'Main'];
 
@@ -39,21 +40,27 @@ export default function Restaurants({ showToast }) {
   const [editingItemId, setEditingItemId] = useState(null);
   const [editItemForm, setEditItemForm] = useState({});
 
-  const loadRestaurants = async () => {
+  const loadRestaurants = async ({ silent = false } = {}) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const res = await api.getRestaurants();
       setRestaurants(res.data || []);
     } catch (err) {
-      showToast(err.message || 'Failed to load restaurants', 'error');
+      if (!silent) {
+        showToast(err.message || 'Failed to load restaurants', 'error');
+      }
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   };
 
   useEffect(() => {
     loadRestaurants();
   }, []);
+
+  useRealtimeEvents('restaurant:updated', () => {
+    loadRestaurants({ silent: true });
+  });
 
   const handleCreateRestaurant = async (e) => {
     e.preventDefault();
