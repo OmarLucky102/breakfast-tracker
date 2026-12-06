@@ -1,4 +1,5 @@
 import { memberService } from '../services/memberService.js';
+import { broadcastEvent } from '../utils/realtime.js';
 
 export const memberController = {
   async getAll(req, res, next) {
@@ -21,8 +22,10 @@ export const memberController = {
 
   async create(req, res, next) {
     try {
-      const { name } = req.body;
-      const member = memberService.createMember(name);
+      const { name, payment_info } = req.body;
+      const member = memberService.createMember(name, payment_info);
+
+      broadcastEvent('member:updated', { action: 'created', member });
       res.status(201).json({ success: true, data: member, message: 'Member added successfully' });
     } catch (err) {
       next(err);
@@ -31,8 +34,10 @@ export const memberController = {
 
   async update(req, res, next) {
     try {
-      const { name } = req.body;
-      const member = memberService.updateMember(req.params.id, name);
+      const { name, payment_info } = req.body;
+      const member = memberService.updateMember(req.params.id, { name, payment_info });
+
+      broadcastEvent('member:updated', { action: 'updated', member });
       res.json({ success: true, data: member, message: 'Member updated successfully' });
     } catch (err) {
       next(err);
@@ -42,9 +47,11 @@ export const memberController = {
   async delete(req, res, next) {
     try {
       const result = memberService.deleteMember(req.params.id);
+
+      broadcastEvent('member:updated', { action: 'deleted', member_id: Number(req.params.id) });
       res.json(result);
     } catch (err) {
       next(err);
     }
-  }
+  },
 };

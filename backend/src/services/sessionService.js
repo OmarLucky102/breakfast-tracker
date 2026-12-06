@@ -14,12 +14,9 @@ export const sessionService = {
         r.name as restaurant_name,
         r.phone as restaurant_phone,
         s.delivery_fee,
+        s.delivery_split_mode,
         s.status,
         s.created_at,
-        COUNT(DISTINCT o.id) as orders_count,
-        COUNT(DISTINCT o.member_id) as members_count,
-        COALESCE(SUM(CASE WHEN o.is_paid = 1 THEN 1 ELSE 0 END), 0) as paid_count,
-        COALESCE(SUM(o.total_price), 0) as food_expenses,
         COALESCE(SUM(oi.quantity), 0) as total_items_count
       FROM breakfast_sessions s
       LEFT JOIN members m ON s.leader_id = m.id
@@ -31,8 +28,6 @@ export const sessionService = {
     `);
 
     return stmt.all().map((s) => {
-      // Because of LEFT JOIN order_items, orders_count is distinct orders while SUM(o.total_price) could multiply if summed directly across items!
-      // Let's fetch exact food_expenses & paid_count per session cleanly via subqueries or separate helper.
       const stats = db
         .prepare(`
           SELECT 
@@ -66,6 +61,7 @@ export const sessionService = {
           m.name as leader_name,
           m.email as leader_email,
           m.avatar_url as leader_avatar_url,
+          m.payment_info as leader_payment_info,
           r.name as restaurant_name,
           r.phone as restaurant_phone,
           r.notes as restaurant_notes
@@ -83,11 +79,10 @@ export const sessionService = {
   },
 
   getCurrentOrTodaySession() {
-    // Prefer any ongoing round (active or locked)
     let sessionRow = db
       .prepare(`
         SELECT id FROM breakfast_sessions 
-        WHERE status IN ('active', 'locked') 
+        WHERE status IN ('voting', 'active', 'locked') 
         ORDER BY session_date DESC, id DESC 
         LIMIT 1
       `)
@@ -115,7 +110,15 @@ export const sessionService = {
     return this.getSessionById(sessionRow.id);
   },
 
-  createSession({ session_date, leader_id, restaurant_id, delivery_fee }) {
+  createSession({
+    session_date,
+    leader_id,
+    restaurant_id,
+    delivery_fee,
+    delivery_split_mode,
+    mode,
+    poll_restaurant_ids,
+  }) {
     const datePattern = /^\d{4}-\d{2}-\d{2}$/;
     const targetDate = session_date
       ? session_date.trim()
@@ -125,6 +128,51 @@ export const sessionService = {
       throw new AppError('Invalid date format. Expected YYYY-MM-DD');
     }
 
+    const splitMode = delivery_split_mode === 'proportional' ? 'proportional' : 'equal';
+    const isVoting = mode === 'voting';
+
+    if (leader_id) {
+      const leader = db.prepare('SELECT id FROM members WHERE id = ?').get(leader_id);
+      if (!leader) {
+        throw new AppError('Leader member not found', 404);
+      }
+    }
+
+    if (isVoting) {
+      const uniqueIds = [...new Set((poll_restaurant_ids || []).map((id) => parseInt(id, 10)).filter(Boolean))];
+      if (uniqueIds.length < 2) {
+        throw new AppError('Select at least 2 restaurants to open a vote');
+      }
+
+      for (const rid of uniqueIds) {
+        const exists = db.prepare('SELECT id FROM restaurants WHERE id = ?').get(rid);
+        if (!exists) {
+          throw new AppError(`Restaurant ID ${rid} not found`, 404);
+        }
+      }
+
+      const tx = db.transaction(() => {
+        const result = db
+          .prepare(`
+            INSERT INTO breakfast_sessions (session_date, leader_id, restaurant_id, delivery_fee, delivery_split_mode, status)
+            VALUES (?, ?, NULL, 0, ?, 'voting')
+          `)
+          .run(targetDate, leader_id || null, splitMode);
+        const sessionId = result.lastInsertRowid;
+
+        const insertOpt = db.prepare(
+          'INSERT INTO session_poll_options (session_id, restaurant_id) VALUES (?, ?)'
+        );
+        for (const rid of uniqueIds) {
+          insertOpt.run(sessionId, rid);
+        }
+        return sessionId;
+      });
+
+      return this.getSessionById(tx());
+    }
+
+    // Direct Mode
     let resolvedFee = delivery_fee !== undefined ? parseFloat(delivery_fee) : 0;
     if (isNaN(resolvedFee) || resolvedFee < 0) {
       throw new AppError('Delivery fee must be a non-negative number');
@@ -142,14 +190,6 @@ export const sessionService = {
       }
     }
 
-    if (leader_id) {
-      const leader = db.prepare('SELECT id FROM members WHERE id = ?').get(leader_id);
-      if (!leader) {
-        throw new AppError('Leader member not found', 404);
-      }
-    }
-
-    // If an active empty session for this date has no restaurant and 0 orders, upgrade it cleanly
     const blankActive = db
       .prepare(`
         SELECT s.id FROM breakfast_sessions s
@@ -165,28 +205,167 @@ export const sessionService = {
         UPDATE breakfast_sessions 
         SET leader_id = COALESCE(?, leader_id), 
             restaurant_id = COALESCE(?, restaurant_id), 
-            delivery_fee = ?
+            delivery_fee = ?,
+            delivery_split_mode = ?
         WHERE id = ?
-      `).run(leader_id || null, restaurant_id || null, Number(resolvedFee.toFixed(2)), blankActive.id);
+      `).run(
+        leader_id || null,
+        restaurant_id || null,
+        Number(resolvedFee.toFixed(2)),
+        splitMode,
+        blankActive.id
+      );
       return this.getSessionById(blankActive.id);
     }
 
     const result = db
       .prepare(`
-        INSERT INTO breakfast_sessions (session_date, leader_id, restaurant_id, delivery_fee, status)
-        VALUES (?, ?, ?, ?, 'active')
+        INSERT INTO breakfast_sessions (session_date, leader_id, restaurant_id, delivery_fee, delivery_split_mode, status)
+        VALUES (?, ?, ?, ?, ?, 'active')
       `)
       .run(
         targetDate,
         leader_id || null,
         restaurant_id || null,
-        Number(resolvedFee.toFixed(2))
+        Number(resolvedFee.toFixed(2)),
+        splitMode
       );
 
     return this.getSessionById(result.lastInsertRowid);
   },
 
-  updateRoundDetails(id, { restaurant_id, leader_id, delivery_fee }) {
+  castVote(sessionId, { member_id, restaurant_id }) {
+    const session = this.getSessionById(sessionId);
+    if (session.status !== 'voting') {
+      throw new AppError('Voting is closed for this breakfast round');
+    }
+    if (!member_id) {
+      throw new AppError('Member ID is required to vote');
+    }
+    if (!restaurant_id) {
+      throw new AppError('Restaurant ID is required to vote');
+    }
+
+    const member = db.prepare('SELECT id FROM members WHERE id = ?').get(member_id);
+    if (!member) {
+      throw new AppError('Member not found', 404);
+    }
+
+    const pollOptions = db
+      .prepare('SELECT restaurant_id FROM session_poll_options WHERE session_id = ?')
+      .all(sessionId);
+
+    if (
+      pollOptions.length > 0 &&
+      !pollOptions.some((opt) => opt.restaurant_id === parseInt(restaurant_id, 10))
+    ) {
+      throw new AppError('Selected restaurant is not part of this poll');
+    }
+
+    db.prepare(`
+      INSERT INTO restaurant_votes (session_id, restaurant_id, member_id)
+      VALUES (?, ?, ?)
+      ON CONFLICT(session_id, member_id)
+      DO UPDATE SET restaurant_id = excluded.restaurant_id, created_at = datetime('now', 'localtime')
+    `).run(sessionId, restaurant_id, member_id);
+
+    return this.getPollState(sessionId);
+  },
+
+  closePoll(sessionId, { restaurant_id, delivery_fee } = {}) {
+    const session = this.getSessionById(sessionId);
+    if (session.status !== 'voting') {
+      throw new AppError('This round is not currently in voting mode');
+    }
+
+    const pollState = this.getPollState(sessionId);
+    let winningRestaurantId = restaurant_id ? parseInt(restaurant_id, 10) : null;
+
+    if (!winningRestaurantId && pollState.options.length > 0) {
+      const sorted = [...pollState.options].sort((a, b) => b.votes_count - a.votes_count);
+      winningRestaurantId = sorted[0].restaurant_id;
+    }
+
+    if (!winningRestaurantId) {
+      throw new AppError('No restaurant selected to start ordering');
+    }
+
+    const restaurant = db
+      .prepare('SELECT id, default_delivery_fee FROM restaurants WHERE id = ?')
+      .get(winningRestaurantId);
+    if (!restaurant) {
+      throw new AppError('Winning restaurant not found', 404);
+    }
+
+    const fee =
+      delivery_fee !== undefined && delivery_fee !== ''
+        ? parseFloat(delivery_fee)
+        : Number(restaurant.default_delivery_fee || 0);
+
+    if (isNaN(fee) || fee < 0) {
+      throw new AppError('Delivery fee must be a non-negative number');
+    }
+
+    db.prepare(`
+      UPDATE breakfast_sessions
+      SET restaurant_id = ?, delivery_fee = ?, status = 'active'
+      WHERE id = ?
+    `).run(winningRestaurantId, Number(fee.toFixed(2)), sessionId);
+
+    return this.getSessionById(sessionId);
+  },
+
+  getPollState(sessionId) {
+    const options = db
+      .prepare(`
+        SELECT 
+          r.id as restaurant_id,
+          r.name,
+          r.phone,
+          r.default_delivery_fee,
+          r.notes
+        FROM session_poll_options po
+        JOIN restaurants r ON po.restaurant_id = r.id
+        WHERE po.session_id = ?
+        ORDER BY r.name ASC
+      `)
+      .all(sessionId);
+
+    const votes = db
+      .prepare(`
+        SELECT 
+          v.restaurant_id,
+          v.member_id,
+          m.name as member_name,
+          m.avatar_url as member_avatar_url
+        FROM restaurant_votes v
+        JOIN members m ON v.member_id = m.id
+        WHERE v.session_id = ?
+        ORDER BY v.created_at ASC
+      `)
+      .all(sessionId);
+
+    const enrichedOptions = options.map((opt) => {
+      const optionVotes = votes.filter((v) => v.restaurant_id === opt.restaurant_id);
+      return {
+        ...opt,
+        votes_count: optionVotes.length,
+        voters: optionVotes.map((v) => ({
+          id: v.member_id,
+          name: v.member_name,
+          avatar_url: v.member_avatar_url,
+        })),
+      };
+    });
+
+    return {
+      options: enrichedOptions,
+      total_votes: votes.length,
+      votes,
+    };
+  },
+
+  updateRoundDetails(id, { restaurant_id, leader_id, delivery_fee, delivery_split_mode }) {
     const existing = this.getSessionById(id);
     if (existing.status === 'completed') {
       throw new AppError('Completed sessions are read-only.');
@@ -195,6 +374,7 @@ export const sessionService = {
     let nextRestaurantId = existing.restaurant_id;
     let nextFee = Number(existing.delivery_fee || 0);
     let nextLeaderId = existing.leader_id;
+    let nextSplitMode = existing.delivery_split_mode || 'equal';
 
     if (restaurant_id !== undefined) {
       if (restaurant_id === null || restaurant_id === '') {
@@ -221,6 +401,13 @@ export const sessionService = {
       nextFee = Number(parsed.toFixed(2));
     }
 
+    if (delivery_split_mode !== undefined) {
+      if (!['equal', 'proportional'].includes(delivery_split_mode)) {
+        throw new AppError('Invalid delivery split mode. Use equal or proportional');
+      }
+      nextSplitMode = delivery_split_mode;
+    }
+
     if (leader_id !== undefined) {
       if (leader_id) {
         const member = db.prepare('SELECT id FROM members WHERE id = ?').get(leader_id);
@@ -235,16 +422,16 @@ export const sessionService = {
 
     db.prepare(`
       UPDATE breakfast_sessions
-      SET restaurant_id = ?, leader_id = ?, delivery_fee = ?
+      SET restaurant_id = ?, leader_id = ?, delivery_fee = ?, delivery_split_mode = ?
       WHERE id = ?
-    `).run(nextRestaurantId, nextLeaderId, nextFee, id);
+    `).run(nextRestaurantId, nextLeaderId, nextFee, nextSplitMode, id);
 
     return this.getSessionById(id);
   },
 
   updateSessionStatus(id, status) {
-    if (!['active', 'locked', 'completed'].includes(status)) {
-      throw new AppError('Invalid status. Allowed values: active, locked, completed');
+    if (!['voting', 'active', 'locked', 'completed'].includes(status)) {
+      throw new AppError('Invalid status. Allowed values: voting, active, locked, completed');
     }
     const stmt = db.prepare('UPDATE breakfast_sessions SET status = ? WHERE id = ?');
     const result = stmt.run(status, id);
@@ -256,6 +443,7 @@ export const sessionService = {
 
   getSessionOverview(sessionId) {
     const session = this.getSessionById(sessionId);
+    const poll = this.getPollState(sessionId);
 
     const restaurantMenu = session.restaurant_id
       ? db
@@ -296,10 +484,12 @@ export const sessionService = {
 
     const membersOrderedCount = orders.length;
     const deliveryFee = membersOrderedCount > 0 ? Number(session.delivery_fee || 0) : 0;
-    const deliveryShare =
+    const totalFoodExpensesRaw = orders.reduce((sum, o) => sum + Number(o.total_price || 0), 0);
+    const splitMode = session.delivery_split_mode || 'equal';
+
+    const equalShare =
       membersOrderedCount > 0 ? Number((deliveryFee / membersOrderedCount).toFixed(2)) : 0;
 
-    let totalFoodExpenses = 0;
     let totalItemsCount = 0;
     let collectedAmount = 0;
     let paidCount = 0;
@@ -308,10 +498,13 @@ export const sessionService = {
     const enrichedOrders = orders.map((order) => {
       const items = itemsStmt.all(order.order_id);
       const foodTotal = Number(order.total_price || 0);
-      totalFoodExpenses += foodTotal;
-
       const orderItemCount = items.reduce((sum, it) => sum + it.quantity, 0);
       totalItemsCount += orderItemCount;
+
+      let deliveryShare = equalShare;
+      if (splitMode === 'proportional' && totalFoodExpensesRaw > 0) {
+        deliveryShare = Number(((foodTotal / totalFoodExpensesRaw) * deliveryFee).toFixed(2));
+      }
 
       const finalTotal = Number((foodTotal + deliveryShare).toFixed(2));
       const isPaid = Boolean(order.is_paid);
@@ -341,7 +534,7 @@ export const sessionService = {
       };
     });
 
-    const totalGroupExpenses = Number((totalFoodExpenses + deliveryFee).toFixed(2));
+    const totalGroupExpenses = Number((totalFoodExpensesRaw + deliveryFee).toFixed(2));
     const remainingAmount = Math.max(0, Number((totalGroupExpenses - collectedAmount).toFixed(2)));
 
     const consolidatedItems = db
@@ -362,15 +555,17 @@ export const sessionService = {
 
     return {
       session,
+      poll,
       restaurant_menu: restaurantMenu,
       orders: enrichedOrders,
       consolidated_list: consolidatedItems,
       summary: {
         members_ordered_count: membersOrderedCount,
         total_items_count: totalItemsCount,
-        total_food_expenses: Number(totalFoodExpenses.toFixed(2)),
+        total_food_expenses: Number(totalFoodExpensesRaw.toFixed(2)),
         delivery_fee: Number(session.delivery_fee || 0),
-        delivery_share_per_member: deliveryShare,
+        delivery_split_mode: splitMode,
+        delivery_share_per_member: equalShare,
         total_group_expenses: totalGroupExpenses,
         collected_amount: Number(collectedAmount.toFixed(2)),
         remaining_amount: remainingAmount,

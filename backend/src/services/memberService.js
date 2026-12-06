@@ -10,6 +10,7 @@ export const memberService = {
         m.email,
         m.google_id,
         m.avatar_url,
+        m.payment_info,
         m.created_at,
         COUNT(o.id) as total_orders_placed,
         COALESCE(SUM(o.total_price), 0) as total_spent
@@ -29,7 +30,7 @@ export const memberService = {
     return member;
   },
 
-  createMember(name) {
+  createMember(name, paymentInfo = '') {
     const trimmed = (name || '').trim();
     if (!trimmed) {
       throw new AppError('Member name cannot be empty');
@@ -45,13 +46,17 @@ export const memberService = {
       throw new AppError(`Member "${trimmed}" already exists`);
     }
 
-    const stmt = db.prepare('INSERT INTO members (name) VALUES (?)');
-    const result = stmt.run(trimmed);
+    const stmt = db.prepare('INSERT INTO members (name, payment_info) VALUES (?, ?)');
+    const result = stmt.run(trimmed, (paymentInfo || '').trim());
     return this.getMemberById(result.lastInsertRowid);
   },
 
-  updateMember(id, name) {
-    const trimmed = (name || '').trim();
+  updateMember(id, payload) {
+    const existingMember = this.getMemberById(id);
+    const nameInput = typeof payload === 'string' ? payload : payload?.name;
+    const paymentInput = typeof payload === 'object' ? payload?.payment_info : undefined;
+
+    const trimmed = nameInput !== undefined ? (nameInput || '').trim() : existingMember.name;
     if (!trimmed) {
       throw new AppError('Member name cannot be empty');
     }
@@ -59,11 +64,14 @@ export const memberService = {
       throw new AppError('Member name cannot exceed 50 characters');
     }
 
-    const stmt = db.prepare('UPDATE members SET name = ? WHERE id = ?');
-    const result = stmt.run(trimmed, id);
-    if (result.changes === 0) {
-      throw new AppError('Member not found', 404);
-    }
+    const nextPaymentInfo =
+      paymentInput !== undefined ? (paymentInput || '').trim() : existingMember.payment_info || '';
+
+    db.prepare('UPDATE members SET name = ?, payment_info = ? WHERE id = ?').run(
+      trimmed,
+      nextPaymentInfo,
+      id
+    );
     return this.getMemberById(id);
   },
 

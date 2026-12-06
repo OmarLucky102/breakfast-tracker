@@ -159,7 +159,7 @@ export const authService = {
 
   getMemberById(id) {
     const member = db
-      .prepare('SELECT id, name, email, google_id, avatar_url, created_at FROM members WHERE id = ?')
+      .prepare('SELECT id, name, email, google_id, avatar_url, payment_info, created_at FROM members WHERE id = ?')
       .get(id);
     if (!member) {
       throw new AppError('Member account not found', 404);

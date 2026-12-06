@@ -1,6 +1,26 @@
 import { orderService } from '../services/orderService.js';
+import { broadcastEvent } from '../utils/realtime.js';
 
 export const orderController = {
+  async getLast(req, res, next) {
+    try {
+      const memberId = req.query.member_id || (req.user ? req.user.id : null);
+      const restaurantId = req.query.restaurant_id ? parseInt(req.query.restaurant_id, 10) : null;
+      const excludeSessionId = req.query.exclude_session_id
+        ? parseInt(req.query.exclude_session_id, 10)
+        : null;
+
+      const lastOrder = orderService.getLastOrderForMember(
+        memberId,
+        restaurantId,
+        excludeSessionId
+      );
+      res.json({ success: true, data: lastOrder });
+    } catch (err) {
+      next(err);
+    }
+  },
+
   async getById(req, res, next) {
     try {
       const order = orderService.getOrderById(req.params.id);
@@ -15,6 +35,8 @@ export const orderController = {
       const { session_id, comment, items } = req.body;
       const member_id = req.body.member_id || (req.user ? req.user.id : null);
       const order = orderService.createOrder({ session_id, member_id, comment, items });
+
+      broadcastEvent('order:created', { session_id: order.session_id, order });
       res.status(201).json({
         success: true,
         data: order,
@@ -29,6 +51,8 @@ export const orderController = {
     try {
       const { comment, items } = req.body;
       const order = orderService.updateOrder(req.params.id, { comment, items });
+
+      broadcastEvent('order:updated', { session_id: order.session_id, order });
       res.json({
         success: true,
         data: order,
@@ -43,6 +67,8 @@ export const orderController = {
     try {
       const { is_paid } = req.body;
       const order = orderService.updatePaymentStatus(req.params.id, is_paid);
+
+      broadcastEvent('order:paid_updated', { session_id: order.session_id, order });
       res.json({
         success: true,
         data: order,
@@ -58,6 +84,11 @@ export const orderController = {
   async delete(req, res, next) {
     try {
       const result = orderService.deleteOrder(req.params.id);
+
+      broadcastEvent('order:deleted', {
+        session_id: result.session_id,
+        order_id: Number(req.params.id),
+      });
       res.json(result);
     } catch (err) {
       next(err);

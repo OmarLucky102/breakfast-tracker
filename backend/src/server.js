@@ -1,3 +1,4 @@
+import http from 'node:http';
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
@@ -9,6 +10,7 @@ import sessionRoutes from './routes/sessionRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
 import { authenticate } from './middlewares/authMiddleware.js';
 import { errorHandler } from './middlewares/errorHandler.js';
+import { initWebSocketServer, closeWebSocketServer } from './utils/realtime.js';
 
 dotenv.config();
 
@@ -51,13 +53,17 @@ app.use((req, res) => {
 // Central error handling middleware
 app.use(errorHandler);
 
-const server = app.listen(PORT, '0.0.0.0', () => {
-  console.log(`Breakfast Tracker Backend running on http://127.0.0.1:${PORT}`);
+const httpServer = http.createServer(app);
+initWebSocketServer(httpServer);
+
+httpServer.listen(PORT, '0.0.0.0', () => {
+  console.log(`Breakfast Tracker Backend + WebSocket running on http://127.0.0.1:${PORT}`);
 });
 
-process.on('SIGINT', () => {
-  server.close(() => process.exit(0));
-});
-process.on('SIGTERM', () => {
-  server.close(() => process.exit(0));
-});
+const shutdown = () => {
+  closeWebSocketServer();
+  httpServer.close(() => process.exit(0));
+};
+
+process.on('SIGINT', shutdown);
+process.on('SIGTERM', shutdown);

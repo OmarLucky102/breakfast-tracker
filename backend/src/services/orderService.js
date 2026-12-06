@@ -58,6 +58,11 @@ export const orderService = {
   },
 
   ensureSessionEditable(status) {
+    if (status === 'voting') {
+      throw new AppError(
+        'Restaurant voting is still in progress. Cast your vote and wait for the Round Leader to open ordering!'
+      );
+    }
     if (status === 'locked') {
       throw new AppError(
         'Ordering is currently locked by the Round Leader while placing the restaurant order.'
@@ -98,6 +103,58 @@ export const orderService = {
       .prepare('SELECT * FROM order_items WHERE order_id = ? ORDER BY id ASC')
       .all(id);
     return { ...order, is_paid: Boolean(order.is_paid), items };
+  },
+
+  getLastOrderForMember(memberId, restaurantId = null, excludeSessionId = null) {
+    if (!memberId) {
+      throw new AppError('Member ID is required');
+    }
+
+    let orderRow = null;
+    if (restaurantId) {
+      orderRow = db
+        .prepare(`
+          SELECT o.id, o.comment, o.session_id, s.restaurant_id, r.name as restaurant_name
+          FROM orders o
+          JOIN breakfast_sessions s ON o.session_id = s.id
+          LEFT JOIN restaurants r ON s.restaurant_id = r.id
+          WHERE o.member_id = ? AND s.restaurant_id = ? AND (? IS NULL OR o.session_id != ?)
+          ORDER BY o.id DESC
+          LIMIT 1
+        `)
+        .get(memberId, restaurantId, excludeSessionId, excludeSessionId);
+    }
+
+    let matchedRestaurant = Boolean(orderRow);
+    if (!orderRow) {
+      orderRow = db
+        .prepare(`
+          SELECT o.id, o.comment, o.session_id, s.restaurant_id, r.name as restaurant_name
+          FROM orders o
+          JOIN breakfast_sessions s ON o.session_id = s.id
+          LEFT JOIN restaurants r ON s.restaurant_id = r.id
+          WHERE o.member_id = ? AND (? IS NULL OR o.session_id != ?)
+          ORDER BY o.id DESC
+          LIMIT 1
+        `)
+        .get(memberId, excludeSessionId, excludeSessionId);
+    }
+
+    if (!orderRow) {
+      return null;
+    }
+
+    const items = db
+      .prepare('SELECT menu_item_id, item_name, quantity, unit_price FROM order_items WHERE order_id = ? ORDER BY id ASC')
+      .all(orderRow.id);
+
+    return {
+      order_id: orderRow.id,
+      comment: orderRow.comment || '',
+      restaurant_name: orderRow.restaurant_name || null,
+      matched_restaurant: matchedRestaurant,
+      items,
+    };
   },
 
   createOrder({ session_id, member_id, comment, items }) {
@@ -246,6 +303,10 @@ export const orderService = {
     this.ensureSessionEditable(existing.session_status);
 
     db.prepare('DELETE FROM orders WHERE id = ?').run(orderId);
-    return { success: true, message: 'Order deleted successfully' };
+    return {
+      success: true,
+      session_id: existing.session_id,
+      message: 'Order deleted successfully',
+    };
   },
 };

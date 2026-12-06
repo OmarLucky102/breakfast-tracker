@@ -1,4 +1,5 @@
 import { restaurantService } from '../services/restaurantService.js';
+import { broadcastEvent } from '../utils/realtime.js';
 
 export const restaurantController = {
   getAll(req, res, next) {
@@ -22,6 +23,7 @@ export const restaurantController = {
   create(req, res, next) {
     try {
       const restaurant = restaurantService.createRestaurant(req.body);
+      broadcastEvent('restaurant:updated', { action: 'created', restaurant_id: restaurant.id });
       res.status(201).json({
         success: true,
         data: restaurant,
@@ -35,6 +37,7 @@ export const restaurantController = {
   update(req, res, next) {
     try {
       const restaurant = restaurantService.updateRestaurant(req.params.id, req.body);
+      broadcastEvent('restaurant:updated', { action: 'updated', restaurant_id: restaurant.id });
       res.json({
         success: true,
         data: restaurant,
@@ -48,6 +51,10 @@ export const restaurantController = {
   delete(req, res, next) {
     try {
       const result = restaurantService.deleteRestaurant(req.params.id);
+      broadcastEvent('restaurant:updated', {
+        action: 'deleted',
+        restaurant_id: Number(req.params.id),
+      });
       res.json(result);
     } catch (err) {
       next(err);
@@ -57,6 +64,10 @@ export const restaurantController = {
   addMenuItem(req, res, next) {
     try {
       const item = restaurantService.addMenuItem(req.params.id, req.body);
+      broadcastEvent('restaurant:updated', {
+        action: 'menu_item_added',
+        restaurant_id: Number(req.params.id),
+      });
       res.status(201).json({
         success: true,
         data: item,
@@ -70,6 +81,10 @@ export const restaurantController = {
   updateMenuItem(req, res, next) {
     try {
       const item = restaurantService.updateMenuItem(req.params.itemId, req.body);
+      broadcastEvent('restaurant:updated', {
+        action: 'menu_item_updated',
+        restaurant_id: item.restaurant_id,
+      });
       res.json({
         success: true,
         data: item,
@@ -83,6 +98,7 @@ export const restaurantController = {
   deleteMenuItem(req, res, next) {
     try {
       const result = restaurantService.deleteMenuItem(req.params.itemId);
+      broadcastEvent('restaurant:updated', { action: 'menu_item_deleted' });
       res.json(result);
     } catch (err) {
       next(err);
