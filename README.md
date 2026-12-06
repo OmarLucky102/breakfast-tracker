@@ -1,209 +1,186 @@
 # 🍳 Breakfast Tracker
 
-> A simple, modern, and responsive web application designed for friends who order breakfast together.
-
-Breakfast Tracker makes morning group ordering effortless. Group members can submit their individual breakfast orders, pick dishes, specify quantities, add special preparation notes (e.g., *"extra tahini"*, *"warm bread"*), and immediately see their calculated order total in **EGP**. 
-
-The **Order Manager Dashboard** provides a centralized control screen with a **Consolidated Shopping List** (summing up the total quantities of each food item across all friends), individual member order cards, group statistics, and a one-click printable order sheet for the restaurant.
+> A modern, responsive, real-time web application for groups of friends ordering breakfast together — featuring **Google OAuth login**, **Restaurants & Menus**, **Group Voting**, **Round Leader controls**, **Delivery Fee splitting**, **Payment tracking**, and **WebSocket live sync**.
 
 ---
 
 ## 🏗️ Architecture & Strict Layer Separation
 
-Breakfast Tracker strictly enforces a clean architectural separation between Frontend, Backend, and Database:
+Breakfast Tracker keeps Frontend, Backend, and SQLite strictly separated:
 
 ```
 breakfast-tracker/
 │
-├── frontend/                     # React + Vite Client
-│   ├── public/
+├── frontend/                     # React + Vite + Tailwind CSS
 │   ├── src/
-│   │   ├── assets/
-│   │   ├── components/           # Reusable UI components (Sidebar, Toast, etc.)
-│   │   ├── pages/                # Main pages (Dashboard, PlaceOrder, OrderOverview, History, Members)
+│   │   ├── components/           # Sidebar, Toast, StartRoundModal, PollVotingCard
+│   │   ├── hooks/                # useRealtimeEvent (WebSocket listener hook)
+│   │   ├── pages/                # Login, Dashboard, PlaceOrder, OrderOverview, Restaurants, History, Members
 │   │   ├── services/
-│   │   │   └── api.js            # Centralized REST API client
-│   │   ├── hooks/
-│   │   ├── utils/                # Formatters and client helpers
-│   │   ├── App.jsx               # App navigation & state management
+│   │   │   ├── api.js            # Centralized REST client (Bearer token auth)
+│   │   │   └── realtime.js       # WebSocket event/listener client
+│   │   ├── utils/
+│   │   │   ├── formatters.js
+│   │   │   └── whatsappFormatter.js
+│   │   ├── App.jsx
 │   │   └── main.jsx
-│   ├── index.html
+│   ├── .env.example
 │   ├── package.json
-│   ├── tailwind.config.js
-│   └── vite.config.js
+│   └── vite.config.js            # Proxies /api and /ws to Express
 │
-├── backend/                      # Node.js + Express REST API
+├── backend/                      # Node.js + Express + ws + SQLite
 │   ├── src/
-│   │   ├── routes/               # Express route definitions
-│   │   ├── controllers/          # HTTP request handlers
-│   │   ├── services/             # Business logic & SQL calculations
+│   │   ├── routes/               # authRoutes, memberRoutes, restaurantRoutes, sessionRoutes, orderRoutes
+│   │   ├── controllers/          # HTTP request handlers + WebSocket event emission
+│   │   ├── services/             # Business logic, RBAC checks & authoritative SQL totals
 │   │   ├── database/
-│   │   │   ├── db.js             # SQLite connection & auto-seeding
+│   │   │   ├── db.js             # SQLite connection, safe migrations & seeding
 │   │   │   └── migrations/
-│   │   │       └── schema.sql    # SQLite DDL schema
-│   │   ├── middlewares/          # Error handling & logging
-│   │   ├── utils/                # Custom error classes
-│   │   └── server.js             # Express application entry point
-│   ├── package.json
-│   └── .env
+│   │   │       └── schema.sql    # Normalized SQLite schema
+│   │   ├── middlewares/          # authMiddleware (JWT / requireAuth), errorHandler
+│   │   ├── utils/                # errors.js, token.js, realtime.js (WebSocket server)
+│   │   └── server.js             # Express + HTTP + WebSocket entry point
+│   ├── .env.example
+│   └── package.json
 │
 ├── .gitignore
+├── package.json                  # Root concurrently dev script
+├── start-windows.bat             # One-click Windows launcher
 └── README.md
 ```
 
-### Layer Principles:
-- **Frontend**: Presentation and user interaction only. Communicates exclusively via HTTP REST API (`/api/*`). Does not access SQLite or backend files directly.
-- **Backend**: Business logic, request validation, and authoritative calculation of item and session totals. Accesses SQLite via `better-sqlite3`.
-- **Database**: 4 normalized SQLite tables (`members`, `breakfast_sessions`, `orders`, `order_items`).
-
 ---
 
-## 🚀 Getting Started
+## 🚀 Setup & Running
 
-### Prerequisites
-- **Node.js**: v18, v20, or v22 LTS recommended
-- **npm**: v9+
+### 1. Configure Environment Variables
 
----
+Copy `.env.example` to `.env` in both `backend/` and `frontend/`:
 
-### 1. Backend Setup & Run
+**`backend/.env`**:
+```env
+PORT=5000
+NODE_ENV=development
+DB_PATH=./breakfast.db
 
-Open a terminal and navigate to the backend directory:
+GOOGLE_CLIENT_ID=<your-google-client-id>
+GOOGLE_CLIENT_SECRET=<your-google-client-secret>
+GOOGLE_REDIRECT_URI=http://localhost:5000/api/auth/google/callback
+FRONTEND_URL=http://localhost:5173
+JWT_SECRET=<your-long-random-secret>
+```
 
-```bash
-cd backend
+**`frontend/.env`**:
+```env
+VITE_API_BASE_URL=/api
+VITE_GOOGLE_CLIENT_ID=<your-google-client-id>
+```
+
+> **Google Cloud Console URLs:**
+> - Authorized JavaScript origins: `http://localhost:5173`
+> - Authorized redirect URIs: `http://localhost:5000/api/auth/google/callback`
+> - If your app is in **Testing** mode on Google Cloud Console, add your friends' Gmail accounts under **OAuth consent screen → Test users**.
+
+### 2. Install Dependencies & Run
+
+**Option A — Root Command (starts Backend + Frontend together):**
+```powershell
 npm install
+cd backend; npm install; cd ..
+cd frontend; npm install; cd ..
 npm run dev
 ```
 
-The backend server starts on **http://localhost:5000**.
-On initial startup, it automatically creates the SQLite database (`src/database/breakfast.db`) and seeds demonstration data (members, past session, and an active session with sample orders).
+**Option B — Independent Terminals:**
+```powershell
+# Terminal 1 (Backend + WebSocket on port 5000)
+cd backend
+npm install
+npm run dev
 
----
-
-### 2. Frontend Setup & Run
-
-Open a separate terminal and navigate to the frontend directory:
-
-```bash
+# Terminal 2 (Frontend on port 5173)
 cd frontend
 npm install
 npm run dev
 ```
 
-The frontend client starts on **http://localhost:5173** (or http://localhost:3000).
-Vite proxies all `/api` calls directly to the Express backend at `http://localhost:5000`.
+Open **[http://localhost:5173](http://localhost:5173)** in your browser.
 
 ---
 
-## 🌟 Key Features
+## 🌟 Features Overview (Phases 1–3)
 
-### 1. 📊 Dashboard
-- Today's breakfast session status banner (*Ordering Open* vs *Completed*).
-- Stat cards: Total Group Expenses (EGP), Orders Submitted, Total Items, and Group Members.
-- Quick action buttons to submit an order or open the Order Manager view.
-- Live feed of placed orders with item breakdowns and notes.
+### 1. 🔐 Google OAuth Login (Only Authentication Method)
+- Users authenticate via Google OAuth 2.0 (either the Google Sign-In button or the backend OAuth redirect flow).
+- Accounts are automatically linked/created in `members` with name, email, Google ID, and profile avatar.
+- All protected REST endpoints require a valid signed JWT (`Authorization: Bearer <token>`).
 
-### 2. 📝 Place / Edit Breakfast Order
-- Select member name from the group.
-- **Enforces Rule 1**: Each member can have only 1 order per session (warns and provides quick button to edit their existing order if already submitted).
-- Add multiple food items per order with live quantity increment/decrement.
-- Quick-add favorites chips for classic Egyptian breakfast items (*Foul, Taameya, Eggs, French Fries, Baba Ghanoush, Cheese, Pickles, Bread*).
-- Optional special instructions / comments (*"Extra tahini please", "Warm bread"*).
-- Instant automatic subtotal and total calculation in **EGP**.
+### 2. 🍽️ Restaurants & Menus
+- Manage breakfast spots (`name`, `phone`, `default_delivery_fee`, `notes`) and categorized menu dishes/prices.
+- Starter Egyptian breakfast spots (*El Tahrir / Neama*, *Gad*, *Kazoza*) are seeded automatically on startup.
+- Order items link optionally to `menu_item_id` while saving a snapshot of `item_name` and `unit_price` so historical bills stay accurate even if menu prices change later.
 
-### 3. 👨‍🍳 Order Manager Dashboard (Order Overview)
-- **The most critical feature**: Designed specifically for the friend placing the restaurant order.
-- **Consolidated Shopping List**: Automatically combines identical food items (case-insensitive) and sums their total quantities:
-  - e.g. Foul: 7 qty, Taameya: 15 qty, Eggs: 4 qty, Cheese: 3 qty.
-  - Interactive checkboxes to mark items as purchased at the restaurant.
-- **Member Order Cards**: Individual cards for each person showing their items, quantities, prices, special comments, and bill.
-- **Print Order Sheet**: Custom print layout (`@media print`) that generates a clean physical or PDF receipt/order sheet.
-- **Session Controls**: Mark session as completed (locks session as read-only) or reopen session.
+### 3. 👑 Round Leader & Group Voting (Direct or Poll Mode)
+- **Direct Pick**: Any signed-in member opens a round, picks a restaurant, and becomes the **Round Leader**.
+- **Group Vote (Poll Mode)**: Leader chooses 2+ candidate restaurants (`status = 'voting'`). Friends cast/change votes live, and the Leader clicks **Pick Winner & Open Ordering** to start ordering.
+- **Role Guardrails**: Round Leader controls (`Lock Orders`, `Complete Round`, `Close Poll`, `Delivery Fee`, `Split Mode`, `Mark Paid`) are enforced on both the backend (`403 Forbidden`) and UI.
 
-### 4. 📅 History
-- Browse past breakfast sessions with their dates, participation count, and total expenses.
-- Open any session to view its full consolidated food list and individual member receipts.
-- Start a new breakfast session for any date.
+### 4. ⚡ Event-Driven Real-Time Sync (WebSockets)
+- Uses WebSockets (`/ws`) with event listeners instead of polling.
+- Live updates and toast alerts fire instantly across all connected browsers when a round opens, someone votes, an order is submitted/updated/deleted, payment status changes, or orders are locked.
 
-### 5. 👥 Member Management
-- Add new group friends.
-- Search and filter members.
-- View total orders placed and all-time expenses per member.
-- Edit names and remove members with validation rules.
+### 5. 💸 Delivery Split, Payment Tracking & WhatsApp Export
+- **Delivery Split**: Supports **Equal Split** or **Proportional Split** (by each member's food subtotal).
+- **Payment Handles**: Members can save an **InstaPay / Vodafone Cash** handle displayed when they lead a round.
+- **Paid / Unpaid Tracking**: Leader tracks collected cash vs. remaining balance on each member card.
+- **Repeat My Last Order**: Autofill your previous order items & notes in 1 click.
+- **Waiting On**: Displays friends who haven't voted or submitted their order yet.
+- **Copy for WhatsApp & Print Sheet**: Copies a formatted WhatsApp group summary or prints a clean restaurant sheet.
 
 ---
 
-## 🗄️ Database Schema
+## 🗄️ Database Schema (SQLite)
 
-The database uses SQLite with WAL mode and foreign key constraints enabled:
-
-```sql
-CREATE TABLE members (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    name TEXT NOT NULL UNIQUE COLLATE NOCASE,
-    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-);
-
-CREATE TABLE breakfast_sessions (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_date TEXT NOT NULL,
-    status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'completed')),
-    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
-);
-
-CREATE TABLE orders (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    session_id INTEGER NOT NULL REFERENCES breakfast_sessions(id) ON DELETE CASCADE,
-    member_id INTEGER NOT NULL REFERENCES members(id) ON DELETE CASCADE,
-    comment TEXT DEFAULT '',
-    total_price REAL NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-    UNIQUE(session_id, member_id)
-);
-
-CREATE TABLE order_items (
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    order_id INTEGER NOT NULL REFERENCES orders(id) ON DELETE CASCADE,
-    item_name TEXT NOT NULL,
-    quantity INTEGER NOT NULL CHECK(quantity > 0),
-    unit_price REAL NOT NULL CHECK(unit_price >= 0),
-    total_price REAL NOT NULL CHECK(total_price >= 0)
-);
-```
+Tables in [schema.sql](file:///d:/foodOrder/backend/src/database/migrations/schema.sql):
+- `members` (`id`, `name`, `email`, `google_id`, `avatar_url`, `payment_info`, `created_at`)
+- `restaurants` (`id`, `name`, `phone`, `default_delivery_fee`, `notes`, `created_at`)
+- `menu_items` (`id`, `restaurant_id`, `name`, `price`, `category`, `is_available`, `created_at`)
+- `breakfast_sessions` (`id`, `session_date`, `leader_id`, `restaurant_id`, `delivery_fee`, `delivery_split_mode`, `status`, `created_at`)
+- `session_poll_options` (`id`, `session_id`, `restaurant_id`)
+- `restaurant_votes` (`id`, `session_id`, `restaurant_id`, `member_id`, `created_at`)
+- `orders` (`id`, `session_id`, `member_id`, `comment`, `total_price`, `is_paid`, `created_at`)
+- `order_items` (`id`, `order_id`, `menu_item_id`, `item_name`, `quantity`, `unit_price`, `total_price`)
 
 ---
 
-## 🔌 REST API Reference
+## 🔌 REST & WebSocket Reference
 
+### Public Endpoints
 | Method | Endpoint | Description |
 |---|---|---|
-| `GET` | `/api/health` | Service health status |
-| `GET` | `/api/members` | Get all members with statistics |
-| `POST` | `/api/members` | Add a new group member |
-| `PUT` | `/api/members/:id` | Update member name |
-| `DELETE` | `/api/members/:id` | Delete member |
-| `GET` | `/api/sessions` | List all breakfast sessions |
-| `GET` | `/api/sessions/current` | Get today's or current active session |
-| `GET` | `/api/sessions/:id` | Get session by ID |
-| `GET` | `/api/sessions/:id/overview` | Full order manager overview (orders, consolidated list, summary) |
-| `POST` | `/api/sessions` | Create a new session for a date |
-| `PATCH` | `/api/sessions/:id/status` | Update session status (`active` / `completed`) |
-| `GET` | `/api/orders/:id` | Get specific order with items |
-| `POST` | `/api/orders` | Submit new order (validates 1 order/member, calculates authoritative totals) |
-| `PUT` | `/api/orders/:id` | Update an existing order |
-| `DELETE` | `/api/orders/:id` | Delete an order |
+| `GET` | `/api/health` | Service & SQLite database health check |
+| `GET` | `/api/auth/config` | Google OAuth client configuration status |
+| `GET` | `/api/auth/google/url` | Generate Google OAuth redirect URL |
+| `GET` | `/api/auth/google/callback` | Google OAuth callback & token redirect |
+| `POST` | `/api/auth/google/verify` | Verify Google ID token credential |
+| `GET` | `/api/auth/me` | Get currently authenticated user |
+| `POST` | `/api/auth/logout` | Sign out |
 
----
+### Protected Endpoints (`Authorization: Bearer <token>`)
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET/POST/PUT/DELETE` | `/api/members` | Manage group members & payment handles |
+| `GET/POST/PUT/DELETE` | `/api/restaurants` | Manage restaurants & menu items (`/items`) |
+| `GET/POST` | `/api/sessions` | List rounds / open round (Direct or Vote mode) |
+| `GET` | `/api/sessions/current` | Get active/voting/locked/today round |
+| `GET` | `/api/sessions/:id/overview` | Full round overview, consolidated list, split totals & missing members |
+| `POST` | `/api/sessions/:id/vote` | Cast or change restaurant vote |
+| `POST` | `/api/sessions/:id/close-poll` | Close vote & open ordering *(Round Leader)* |
+| `PATCH` | `/api/sessions/:id/round` | Update restaurant, delivery fee, split mode, or claim lead *(Round Leader)* |
+| `PATCH` | `/api/sessions/:id/status` | Transition status (`voting` / `active` / `locked` / `completed`) *(Round Leader)* |
+| `GET` | `/api/orders/last` | Fetch member's previous order for quick repeat |
+| `GET/POST/PUT/DELETE` | `/api/orders` | Create, edit, or delete orders *(Owner or Round Leader)* |
+| `PATCH` | `/api/orders/:id/paid` | Mark order Paid / Unpaid *(Round Leader)* |
 
-## 🎨 Design Direction
-
-- **Warm Breakfast Palette**: Cream and off-white background (`#FFFDF9`, `#FAF5ED`), honey/amber accents (`#F59E0B`, `#D97706`), warm egg/toast tones.
-- **Typography**: Plus Jakarta Sans for friendly and crisp readability.
-- **Responsive**: Fully optimized for desktop, tablets, and mobile devices with interactive slide-out navigation.
-- **Printing**: Integrated `@media print` stylesheets for print and PDF generation.
-
----
-
-## 📄 License
-MIT
+### WebSocket Events (`ws://<host>/ws`)
+`connected`, `session:created`, `session:updated`, `session:status_changed`, `vote:updated`, `order:created`, `order:updated`, `order:paid_updated`, `order:deleted`, `restaurant:updated`, `member:updated`

@@ -20,6 +20,7 @@ export default function PollVotingCard({
   const userVote = currentUser
     ? poll.votes?.find((v) => v.member_id === currentUser.id)?.restaurant_id
     : null;
+  const isRoundLeader = !session?.leader_id || currentUser?.id === session.leader_id;
 
   const maxVotes = Math.max(...poll.options.map((o) => o.votes_count), 0);
 
@@ -74,15 +75,17 @@ export default function PollVotingCard({
           </p>
         </div>
 
-        <button
-          type="button"
-          onClick={() => handleClosePoll()}
-          disabled={closingPoll}
-          className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 shrink-0 transition-all"
-        >
-          <Play className="w-3.5 h-3.5" />
-          {closingPoll ? 'Opening...' : 'Pick Winner & Open Ordering'}
-        </button>
+        {isRoundLeader && (
+          <button
+            type="button"
+            onClick={() => handleClosePoll()}
+            disabled={closingPoll}
+            className="px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-bold shadow-sm flex items-center justify-center gap-1.5 shrink-0 transition-all"
+          >
+            <Play className="w-3.5 h-3.5" />
+            {closingPoll ? 'Opening...' : 'Pick Winner & Open Ordering'}
+          </button>
+        )}
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
@@ -177,15 +180,17 @@ export default function PollVotingCard({
                   )}
                 </button>
 
-                <button
-                  type="button"
-                  onClick={() => handleClosePoll(opt.restaurant_id)}
-                  disabled={closingPoll}
-                  className="py-2 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-bold transition-colors shrink-0"
-                  title={`Choose ${opt.name} and start ordering`}
-                >
-                  Select &amp; Open
-                </button>
+                {isRoundLeader && (
+                  <button
+                    type="button"
+                    onClick={() => handleClosePoll(opt.restaurant_id)}
+                    disabled={closingPoll}
+                    className="py-2 px-3 rounded-xl bg-stone-900 hover:bg-stone-800 text-white text-[11px] font-bold transition-colors shrink-0"
+                    title={`Choose ${opt.name} and start ordering`}
+                  >
+                    Select &amp; Open
+                  </button>
+                )}
               </div>
             </div>
           );

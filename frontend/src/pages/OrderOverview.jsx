@@ -208,6 +208,9 @@ export default function OrderOverview({
   const isActive = session.status === 'active';
   const isLocked = session.status === 'locked';
   const isCompleted = session.status === 'completed';
+  const isRoundLeader = !session.leader_id || currentUser?.id === session.leader_id;
+  const missingMembers = summary.missing_members || [];
+  const missingVoters = summary.missing_voters || [];
 
   return (
     <div className="space-y-8 max-w-7xl mx-auto pb-16">
@@ -266,7 +269,7 @@ export default function OrderOverview({
               <span>Print Sheet</span>
             </button>
 
-            {!isCompleted && !isVoting && (
+            {isRoundLeader && !isCompleted && !isVoting && (
               <button
                 onClick={() => handleSetStatus(isActive ? 'locked' : 'active')}
                 disabled={updatingStatus}
@@ -288,7 +291,7 @@ export default function OrderOverview({
               </button>
             )}
 
-            {!isVoting && (
+            {isRoundLeader && !isVoting && (
               <button
                 onClick={() => handleSetStatus(isCompleted ? 'active' : 'completed')}
                 disabled={updatingStatus}
@@ -349,7 +352,7 @@ export default function OrderOverview({
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-amber-950 font-bold">
               <Crown className="w-3.5 h-3.5 text-amber-600" />
               Lead: {session.leader_name || 'Unassigned'}
-              {!isCompleted && currentUser && session.leader_id !== currentUser.id && (
+              {!isCompleted && currentUser && !session.leader_id && (
                 <button
                   type="button"
                   onClick={() => handleUpdateRoundSettings({ leader_id: currentUser.id })}
@@ -374,7 +377,7 @@ export default function OrderOverview({
             )}
           </div>
 
-          {!isCompleted && !isVoting && (
+          {isRoundLeader && !isCompleted && !isVoting && (
             <div className="flex flex-wrap items-center gap-2">
               <div className="flex items-center gap-1.5">
                 <UtensilsCrossed className="w-3.5 h-3.5 text-amber-600" />
@@ -453,6 +456,35 @@ export default function OrderOverview({
             }
           }}
         />
+      )}
+
+      {/* Waiting On Members Reminder Banner */}
+      {((isActive && missingMembers.length > 0) || (isVoting && missingVoters.length > 0)) && (
+        <div className="no-print p-4 rounded-2xl bg-[#FAF5ED] border border-amber-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-black text-amber-950">
+              {isVoting
+                ? `Waiting on ${missingVoters.length} votes:`
+                : `Waiting on ${missingMembers.length} friends:`}
+            </span>
+            {(isVoting ? missingVoters : missingMembers).map((m) => (
+              <span
+                key={m.id}
+                className="px-2 py-0.5 rounded-full bg-white border border-amber-200/70 text-stone-700 font-semibold"
+              >
+                {m.name}
+              </span>
+            ))}
+          </div>
+          {isActive && (
+            <button
+              onClick={() => setCurrentPage('place-order')}
+              className="font-bold text-amber-800 hover:underline shrink-0"
+            >
+              Place Order &rarr;
+            </button>
+          )}
+        </div>
       )}
 
       {/* 4 Summary Cards */}
@@ -731,7 +763,7 @@ export default function OrderOverview({
                     </div>
 
                     <div className="no-print flex items-center gap-1.5">
-                      {!isCompleted && (
+                      {!isCompleted && isRoundLeader && (
                         <button
                           type="button"
                           onClick={() => handleTogglePaid(order)}
@@ -744,7 +776,18 @@ export default function OrderOverview({
                           {order.is_paid ? '✓ Paid' : 'Mark Paid'}
                         </button>
                       )}
-                      {isActive && (
+                      {!isCompleted && !isRoundLeader && (
+                        <span
+                          className={`px-2.5 py-1 rounded-full text-[11px] font-bold ${
+                            order.is_paid
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-stone-100 text-stone-500'
+                          }`}
+                        >
+                          {order.is_paid ? '✓ Paid' : 'Unpaid'}
+                        </span>
+                      )}
+                      {isActive && (isRoundLeader || order.member_id === currentUser?.id) && (
                         <>
                           <button
                             onClick={() => {

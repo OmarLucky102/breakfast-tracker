@@ -510,13 +510,15 @@ export default function PlaceOrder({
                   <p className="text-xs text-stone-500">{currentUser.email || 'Google Account'}</p>
                 </div>
               </div>
-              <button
-                type="button"
-                onClick={() => setOrderForOther(true)}
-                className="text-xs font-bold text-amber-700 hover:text-amber-900 underline"
-              >
-                Order for a friend
-              </button>
+              {(!roundSession?.leader_id || currentUser.id === roundSession.leader_id) && (
+                <button
+                  type="button"
+                  onClick={() => setOrderForOther(true)}
+                  className="text-xs font-bold text-amber-700 hover:text-amber-900 underline"
+                >
+                  Order for a friend
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

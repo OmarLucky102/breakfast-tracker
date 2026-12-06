@@ -83,15 +83,46 @@ export default function App() {
     };
   }, [currentUser]);
 
-  // Listen to global session events so every client stays synced immediately
-  useRealtimeEvents(['session:created', 'session:updated', 'session:status_changed'], (data, msg) => {
-    if (!data?.session) return;
-    if (msg.type === 'session:created') {
-      setCurrentSession(data.session);
-    } else if (!currentSession || data.session.id === currentSession.id) {
-      setCurrentSession(data.session);
+  // Listen to global session & order events so every client stays synced + gets live alerts
+  useRealtimeEvents(
+    ['session:created', 'session:updated', 'session:status_changed', 'order:created'],
+    (data, msg) => {
+      if (msg.type === 'order:created' && data?.order) {
+        if (currentUser && data.order.member_id !== currentUser.id) {
+          showToast(`${data.order.member_name} submitted their breakfast order!`, 'info');
+        }
+        return;
+      }
+
+      if (!data?.session) return;
+      if (msg.type === 'session:created') {
+        setCurrentSession(data.session);
+        if (currentUser && data.session.leader_id !== currentUser.id) {
+          showToast(
+            data.session.status === 'voting'
+              ? `${data.session.leader_name || 'Someone'} started a restaurant vote!`
+              : `${data.session.leader_name || 'Someone'} opened a new breakfast round!`,
+            'info'
+          );
+        }
+      } else if (!currentSession || data.session.id === currentSession.id) {
+        setCurrentSession(data.session);
+        if (
+          msg.type === 'session:status_changed' &&
+          currentUser &&
+          data.session.leader_id !== currentUser.id
+        ) {
+          if (data.session.status === 'active' && data.session.restaurant_name) {
+            showToast(`Ordering is now open for ${data.session.restaurant_name}!`, 'info');
+          } else if (data.session.status === 'locked') {
+            showToast('Orders are now locked by the Round Leader.', 'info');
+          } else if (data.session.status === 'completed') {
+            showToast('Breakfast round marked as completed.', 'info');
+          }
+        }
+      }
     }
-  });
+  );
 
   const handleLogout = async () => {
     try {

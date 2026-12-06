@@ -244,6 +244,31 @@ export default function Dashboard({
         />
       )}
 
+      {/* Waiting On Friends Strip */}
+      {session?.status === 'active' && summary.missing_members?.length > 0 && (
+        <div className="p-3.5 rounded-2xl bg-[#FAF5ED] border border-amber-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-black text-amber-950">
+              Waiting on {summary.missing_members.length} friends:
+            </span>
+            {summary.missing_members.map((m) => (
+              <span
+                key={m.id}
+                className="px-2 py-0.5 rounded-full bg-white border border-amber-200/70 text-stone-700 font-semibold"
+              >
+                {m.name}
+              </span>
+            ))}
+          </div>
+          <button
+            onClick={() => setCurrentPage('place-order')}
+            className="font-bold text-amber-800 hover:underline"
+          >
+            Submit Order &rarr;
+          </button>
+        </div>
+      )}
+
       {/* 4 Stat Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-sm hover:border-amber-300 transition-all">
@@ -451,19 +476,22 @@ export default function Dashboard({
                     )}
                   </div>
 
-                  {session?.status === 'active' && (
-                    <div className="flex justify-end pt-1">
-                      <button
-                        onClick={() => {
-                          onSelectOrderForEdit(order);
-                          setCurrentPage('place-order');
-                        }}
-                        className="text-xs font-semibold text-stone-600 hover:text-amber-800 transition-colors py-1 px-2 rounded-lg hover:bg-stone-50"
-                      >
-                        Edit this order
-                      </button>
-                    </div>
-                  )}
+                  {session?.status === 'active' &&
+                    (!session.leader_id ||
+                      session.leader_id === currentUser?.id ||
+                      order.member_id === currentUser?.id) && (
+                      <div className="flex justify-end pt-1">
+                        <button
+                          onClick={() => {
+                            onSelectOrderForEdit(order);
+                            setCurrentPage('place-order');
+                          }}
+                          className="text-xs font-semibold text-stone-600 hover:text-amber-800 transition-colors py-1 px-2 rounded-lg hover:bg-stone-50"
+                        >
+                          Edit this order
+                        </button>
+                      </div>
+                    )}
                 </div>
               ))}
             </div>
