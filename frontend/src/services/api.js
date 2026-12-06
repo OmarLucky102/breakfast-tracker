@@ -67,9 +67,13 @@ export const api = {
   // Members
   getMembers: () => request('/members'),
   getMember: (id) => request(`/members/${id}`),
-  createMember: (name) => request('/members', { method: 'POST', body: JSON.stringify({ name }) }),
-  updateMember: (id, name) =>
-    request(`/members/${id}`, { method: 'PUT', body: JSON.stringify({ name }) }),
+  createMember: (name, payment_info = '') =>
+    request('/members', { method: 'POST', body: JSON.stringify({ name, payment_info }) }),
+  updateMember: (id, payload) =>
+    request(`/members/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(typeof payload === 'string' ? { name: payload } : payload),
+    }),
   deleteMember: (id) => request(`/members/${id}`, { method: 'DELETE' }),
 
   // Restaurants & Menus
@@ -86,7 +90,7 @@ export const api = {
     request(`/restaurants/items/${itemId}`, { method: 'PUT', body: JSON.stringify(payload) }),
   deleteMenuItem: (itemId) => request(`/restaurants/items/${itemId}`, { method: 'DELETE' }),
 
-  // Sessions / Breakfast Rounds
+  // Sessions / Breakfast Rounds & Voting
   getSessions: () => request('/sessions'),
   getCurrentSession: () => request('/sessions/current'),
   getSession: (id) => request(`/sessions/${id}`),
@@ -96,12 +100,29 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(typeof payload === 'string' ? { session_date: payload } : payload),
     }),
+  castVote: (sessionId, restaurant_id) =>
+    request(`/sessions/${sessionId}/vote`, {
+      method: 'POST',
+      body: JSON.stringify({ restaurant_id }),
+    }),
+  closePoll: (sessionId, payload = {}) =>
+    request(`/sessions/${sessionId}/close-poll`, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   updateSessionRound: (id, payload) =>
     request(`/sessions/${id}/round`, { method: 'PATCH', body: JSON.stringify(payload) }),
   updateSessionStatus: (id, status) =>
     request(`/sessions/${id}/status`, { method: 'PATCH', body: JSON.stringify({ status }) }),
 
   // Orders
+  getLastOrder: (memberId, restaurantId, excludeSessionId) => {
+    const params = new URLSearchParams();
+    if (memberId) params.set('member_id', memberId);
+    if (restaurantId) params.set('restaurant_id', restaurantId);
+    if (excludeSessionId) params.set('exclude_session_id', excludeSessionId);
+    return request(`/orders/last?${params.toString()}`);
+  },
   getOrder: (id) => request(`/orders/${id}`),
   createOrder: (orderData) =>
     request('/orders', { method: 'POST', body: JSON.stringify(orderData) }),
