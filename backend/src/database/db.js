@@ -17,9 +17,6 @@ if (!fs.existsSync(dbDir)) {
 
 let dbInstance;
 
-// Attempt to load better-sqlite3 first (as specified in tech stack).
-// If running on a Node version with native ABI mismatch (e.g. Node 24 without C++ toolset),
-// seamlessly fall back to Node's built-in node:sqlite (DatabaseSync) engine.
 try {
   const { default: BetterSqlite3 } = await import('better-sqlite3');
   dbInstance = new BetterSqlite3(dbPath);
@@ -74,7 +71,7 @@ function migrateExistingDatabase() {
   try {
     db.exec('BEGIN;');
 
-    // 1. Migrate members table to support Google OAuth & non-unique display names
+    // 1. Migrate members table (OAuth + payment_info)
     if (tableExists('members')) {
       const cols = getColumns('members');
       if (!cols.includes('email') || !cols.includes('google_id') || !cols.includes('avatar_url')) {
@@ -85,6 +82,7 @@ function migrateExistingDatabase() {
             email TEXT UNIQUE COLLATE NOCASE,
             google_id TEXT UNIQUE,
             avatar_url TEXT,
+            payment_info TEXT DEFAULT '',
             created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
           );
           INSERT INTO members_new (id, name, created_at)
@@ -92,10 +90,12 @@ function migrateExistingDatabase() {
           DROP TABLE members;
           ALTER TABLE members_new RENAME TO members;
         `);
+      } else if (!cols.includes('payment_info')) {
+        db.exec("ALTER TABLE members ADD COLUMN payment_info TEXT DEFAULT '';");
       }
     }
 
-    // 2. Migrate breakfast_sessions to add leader_id, restaurant_id, delivery_fee, and 'locked' status
+    // 2. Migrate breakfast_sessions (leader_id, restaurant_id, delivery_fee, delivery_split_mode, voting status)
     if (tableExists('breakfast_sessions')) {
       const tableMeta = db
         .prepare("SELECT sql FROM sqlite_master WHERE type='table' AND name='breakfast_sessions'")
@@ -105,12 +105,17 @@ function migrateExistingDatabase() {
         !cols.includes('leader_id') ||
         !cols.includes('restaurant_id') ||
         !cols.includes('delivery_fee') ||
+        !cols.includes('delivery_split_mode') ||
+        !tableMeta?.sql?.includes("'voting'") ||
         !tableMeta?.sql?.includes("'locked'");
 
       if (needsRebuild) {
         const selectLeader = cols.includes('leader_id') ? 'leader_id' : 'NULL';
         const selectRest = cols.includes('restaurant_id') ? 'restaurant_id' : 'NULL';
         const selectFee = cols.includes('delivery_fee') ? 'delivery_fee' : '0';
+        const selectSplit = cols.includes('delivery_split_mode')
+          ? 'delivery_split_mode'
+          : "'equal'";
 
         db.exec(`
           CREATE TABLE breakfast_sessions_new (
@@ -119,13 +124,14 @@ function migrateExistingDatabase() {
             leader_id INTEGER,
             restaurant_id INTEGER,
             delivery_fee REAL NOT NULL DEFAULT 0 CHECK(delivery_fee >= 0),
-            status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active', 'locked', 'completed')),
+            delivery_split_mode TEXT NOT NULL DEFAULT 'equal' CHECK(delivery_split_mode IN ('equal', 'proportional')),
+            status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('voting', 'active', 'locked', 'completed')),
             created_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
             FOREIGN KEY (leader_id) REFERENCES members(id) ON DELETE SET NULL,
             FOREIGN KEY (restaurant_id) REFERENCES restaurants(id) ON DELETE SET NULL
           );
-          INSERT INTO breakfast_sessions_new (id, session_date, leader_id, restaurant_id, delivery_fee, status, created_at)
-          SELECT id, session_date, ${selectLeader}, ${selectRest}, ${selectFee}, status, created_at FROM breakfast_sessions;
+          INSERT INTO breakfast_sessions_new (id, session_date, leader_id, restaurant_id, delivery_fee, delivery_split_mode, status, created_at)
+          SELECT id, session_date, ${selectLeader}, ${selectRest}, ${selectFee}, ${selectSplit}, status, created_at FROM breakfast_sessions;
           DROP TABLE breakfast_sessions;
           ALTER TABLE breakfast_sessions_new RENAME TO breakfast_sessions;
         `);
@@ -249,17 +255,17 @@ export function seedInitialData() {
     return;
   }
 
-  const insertMember = db.prepare('INSERT INTO members (name, email) VALUES (?, ?)');
+  const insertMember = db.prepare('INSERT INTO members (name, email, payment_info) VALUES (?, ?, ?)');
   const defaultMembers = [
-    ['Omar', 'omar@gmail.com'],
-    ['Youssef', 'youssef@gmail.com'],
-    ['Nour', 'nour@gmail.com'],
-    ['Mariam', 'mariam@gmail.com'],
-    ['Karim', 'karim@gmail.com'],
-    ['Salma', 'salma@gmail.com'],
+    ['Omar', 'omar@gmail.com', 'InstaPay: @omar'],
+    ['Youssef', 'youssef@gmail.com', ''],
+    ['Nour', 'nour@gmail.com', ''],
+    ['Mariam', 'mariam@gmail.com', ''],
+    ['Karim', 'karim@gmail.com', ''],
+    ['Salma', 'salma@gmail.com', ''],
   ];
-  for (const [name, email] of defaultMembers) {
-    insertMember.run(name, email);
+  for (const [name, email, paymentInfo] of defaultMembers) {
+    insertMember.run(name, email, paymentInfo);
   }
 
   const omar = db.prepare('SELECT id FROM members WHERE name = ?').get('Omar');
