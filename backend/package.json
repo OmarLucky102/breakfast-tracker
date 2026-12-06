@@ -1,0 +1,17 @@
+{
+  "name": "breakfast-tracker-backend",
+  "version": "1.0.0",
+  "description": "Backend API for Breakfast Tracker",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch-path=src/routes --watch-path=src/controllers --watch-path=src/services --watch-path=src/middlewares --watch-path=src/server.js src/server.js"
+  },
+  "dependencies": {
+    "better-sqlite3": "^11.8.1",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  }
+}
