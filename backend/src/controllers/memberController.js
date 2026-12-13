@@ -1,11 +1,24 @@
 import { memberService } from '../services/memberService.js';
 import { broadcastEvent } from '../utils/realtime.js';
+import { AppError } from '../utils/errors.js';
 
 export const memberController = {
   async getAll(req, res, next) {
     try {
-      const members = memberService.getAllMembers();
+      const members = memberService.getAllMembers(req.user?.id || null);
       res.json({ success: true, data: members });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async getMyReport(req, res, next) {
+    try {
+      const report = memberService.getMyReport(req.user.id, {
+        year: req.query.year,
+        month: req.query.month,
+      });
+      res.json({ success: true, data: report });
     } catch (err) {
       next(err);
     }
@@ -13,7 +26,10 @@ export const memberController = {
 
   async getById(req, res, next) {
     try {
-      const member = memberService.getMemberById(req.params.id);
+      if (Number(req.params.id) !== req.user?.id) {
+        throw new AppError('You can only view your own profile details.', 403);
+      }
+      const member = memberService.getMemberById(req.user.id);
       res.json({ success: true, data: member });
     } catch (err) {
       next(err);

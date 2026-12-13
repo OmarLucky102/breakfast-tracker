@@ -91,6 +91,14 @@ CREATE TABLE IF NOT EXISTS order_items (
     FOREIGN KEY (menu_item_id) REFERENCES menu_items(id) ON DELETE SET NULL
 );
 
+CREATE TABLE IF NOT EXISTS app_settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime'))
+);
+
+INSERT OR IGNORE INTO app_settings (key, value) VALUES ('month_start_day', '26');
+
 CREATE INDEX IF NOT EXISTS idx_orders_session ON orders(session_id);
 CREATE INDEX IF NOT EXISTS idx_orders_member ON orders(member_id);
 CREATE INDEX IF NOT EXISTS idx_order_items_order ON order_items(order_id);

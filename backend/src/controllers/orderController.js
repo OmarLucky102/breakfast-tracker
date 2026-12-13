@@ -4,7 +4,7 @@ import { broadcastEvent } from '../utils/realtime.js';
 export const orderController = {
   async getLast(req, res, next) {
     try {
-      const memberId = req.query.member_id || (req.user ? req.user.id : null);
+      const memberId = req.query.member_id ? parseInt(req.query.member_id, 10) : req.user?.id || null;
       const restaurantId = req.query.restaurant_id ? parseInt(req.query.restaurant_id, 10) : null;
       const excludeSessionId = req.query.exclude_session_id
         ? parseInt(req.query.exclude_session_id, 10)
@@ -16,6 +16,29 @@ export const orderController = {
         excludeSessionId
       );
       res.json({ success: true, data: lastOrder });
+    } catch (err) {
+      next(err);
+    }
+  },
+
+  async getSuggestion(req, res, next) {
+    try {
+      const requestedMemberId = req.query.member_id
+        ? parseInt(req.query.member_id, 10)
+        : req.user?.id || null;
+      const restaurantId = req.query.restaurant_id ? parseInt(req.query.restaurant_id, 10) : null;
+      const excludeSessionId = req.query.exclude_session_id
+        ? parseInt(req.query.exclude_session_id, 10)
+        : null;
+
+      // Privacy check: only fetch suggestions for yourself unless leading an active session for that friend
+      const suggestion = orderService.getOrderSuggestionForMember(
+        requestedMemberId,
+        restaurantId,
+        excludeSessionId,
+        req.user?.id || null
+      );
+      res.json({ success: true, data: suggestion });
     } catch (err) {
       next(err);
     }

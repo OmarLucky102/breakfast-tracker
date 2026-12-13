@@ -169,6 +169,7 @@ export function initDatabase() {
   const schemaPath = path.join(__dirname, 'migrations', 'schema.sql');
   const schema = fs.readFileSync(schemaPath, 'utf8');
   db.exec(schema);
+  db.prepare("INSERT OR IGNORE INTO app_settings (key, value) VALUES ('month_start_day', '26')").run();
   seedRestaurants();
   seedInitialData();
 }
