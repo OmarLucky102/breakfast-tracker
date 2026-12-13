@@ -1,0 +1,29 @@
+# Dependencies & build artifacts
+node_modules
+backend/node_modules
+frontend/node_modules
+frontend/dist
+frontend/.vite
+
+# Local SQLite database & logs
+*.db
+*.db-wal
+*.db-shm
+*.db-journal
+*.log
+
+# Local environment & secrets
+.env
+**/.env
+!.env.example
+!**/.env.example
+client_secret*.json
+*google*credentials*.json
+
+# Git & IDE
+.git
+.gitignore
+.vscode
+.idea
+.DS_Store
+Thumbs.db

@@ -16,7 +16,9 @@ export const authController = {
   },
 
   async handleGoogleCallback(req, res) {
-    const frontendUrl = (process.env.FRONTEND_URL || 'http://localhost:5173').replace(/\/$/, '');
+    const inferredOrigin = `${req.protocol}://${req.get('host')}`;
+    const fallbackUrl = process.env.NODE_ENV === 'production' ? inferredOrigin : 'http://localhost:5173';
+    const frontendUrl = (process.env.FRONTEND_URL || fallbackUrl).replace(/\/$/, '');
     try {
       const { code, error } = req.query;
       if (error) {

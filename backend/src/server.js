@@ -1,4 +1,7 @@
 import http from 'node:http';
+import path from 'node:path';
+import fs from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import express from 'express';
 import cors from 'cors';
 import dotenv from 'dotenv';
@@ -8,6 +11,7 @@ import memberRoutes from './routes/memberRoutes.js';
 import restaurantRoutes from './routes/restaurantRoutes.js';
 import sessionRoutes from './routes/sessionRoutes.js';
 import orderRoutes from './routes/orderRoutes.js';
+import settingsRoutes from './routes/settingsRoutes.js';
 import { authenticate } from './middlewares/authMiddleware.js';
 import { errorHandler } from './middlewares/errorHandler.js';
 import { initWebSocketServer, closeWebSocketServer } from './utils/realtime.js';
@@ -21,7 +25,11 @@ if (
   console.warn('WARNING: Set a strong JWT_SECRET in backend/.env before deploying to production!');
 }
 
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+
 const app = express();
+app.set('trust proxy', 1);
 const PORT = process.env.PORT || 5000;
 
 // Initialize Database & tables automatically on startup
@@ -71,11 +79,27 @@ app.use('/api/members', memberRoutes);
 app.use('/api/restaurants', restaurantRoutes);
 app.use('/api/sessions', sessionRoutes);
 app.use('/api/orders', orderRoutes);
+app.use('/api/settings', settingsRoutes);
 
-// 404 handler for unknown routes
-app.use((req, res) => {
+// 404 handler for unknown API routes
+app.use('/api', (req, res) => {
   res.status(404).json({ success: false, error: `Route ${req.originalUrl} not found` });
 });
+
+// Serve built frontend static bundle in production / Docker when present
+const frontendDistDir =
+  process.env.FRONTEND_DIST_PATH || path.resolve(__dirname, '../../frontend/dist');
+
+if (fs.existsSync(frontendDistDir)) {
+  app.use(express.static(frontendDistDir));
+  app.get('*', (req, res) => {
+    res.sendFile(path.join(frontendDistDir, 'index.html'));
+  });
+} else {
+  app.use((req, res) => {
+    res.status(404).json({ success: false, error: `Route ${req.originalUrl} not found` });
+  });
+}
 
 // Central error handling middleware
 app.use(errorHandler);
