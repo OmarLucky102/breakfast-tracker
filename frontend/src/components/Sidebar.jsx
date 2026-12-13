@@ -6,7 +6,6 @@ import {
   UtensilsCrossed,
   History,
   Users,
-  Egg,
   Menu,
   X,
   CheckCircle2,
@@ -78,9 +77,11 @@ export default function Sidebar({
     <>
       <header className="lg:hidden no-print sticky top-0 z-30 flex items-center justify-between gap-2 px-3.5 sm:px-4 py-3 bg-[#0D0F12]/95 backdrop-blur border-b border-white/[0.08]">
         <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-9 h-9 rounded-xl bg-white text-zinc-950 flex items-center justify-center shadow-sm shrink-0">
-            <Egg className="w-5 h-5" />
-          </div>
+          <img
+            src="/logo.jpeg"
+            alt="Breakfast Tracker logo"
+            className="w-9 h-9 rounded-xl object-cover border border-white/10 shadow-sm shrink-0"
+          />
           <div className="min-w-0">
             <h1 className="font-bold text-white text-sm sm:text-base leading-tight truncate">
               Breakfast Tracker
@@ -143,9 +144,11 @@ export default function Sidebar({
       >
         <div className="p-5 pb-3">
           <div className="flex items-center gap-3">
-            <div className="w-10 h-10 rounded-2xl bg-white text-zinc-950 flex items-center justify-center shadow-sm shrink-0">
-              <Egg className="w-5 h-5" />
-            </div>
+            <img
+              src="/logo.jpeg"
+              alt="Breakfast Tracker logo"
+              className="w-10 h-10 rounded-2xl object-cover border border-white/10 shadow-sm shrink-0"
+            />
             <div>
               <div className="flex items-center gap-1.5">
                 <span className="font-black text-base text-white tracking-tight">Breakfast</span>

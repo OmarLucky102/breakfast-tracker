@@ -224,7 +224,12 @@ export default function App() {
   if (authChecking) {
     return (
       <div className="min-h-screen bg-[#090A0D] flex flex-col items-center justify-center gap-3">
-        <div className="w-10 h-10 border-4 border-[#6897FF] border-t-transparent rounded-full animate-spin" />
+        <img
+          src="/logo.jpeg"
+          alt="Breakfast Tracker logo"
+          className="w-14 h-14 rounded-2xl object-cover border border-white/10 shadow-lg"
+        />
+        <div className="w-8 h-8 border-3 border-[#6897FF] border-t-transparent rounded-full animate-spin" />
         <p className="text-zinc-400 font-semibold text-xs">
           Checking Google session...
         </p>

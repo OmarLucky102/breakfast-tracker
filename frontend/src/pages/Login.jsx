@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { Egg, ShieldCheck, AlertCircle, Loader2 } from 'lucide-react';
+import { ShieldCheck, AlertCircle, Loader2 } from 'lucide-react';
 import api, { setAuthToken } from '../services/api';
 
 export default function Login({ onLoginSuccess, showToast }) {
@@ -119,9 +119,11 @@ export default function Login({ onLoginSuccess, showToast }) {
     <div className="min-h-screen bg-[#090A0D] flex flex-col justify-center items-center p-4 selection:bg-[#6897FF]/30">
       <div className="max-w-md w-full space-y-6">
         <div className="text-center space-y-2">
-          <div className="inline-flex w-16 h-16 rounded-3xl bg-white text-zinc-950 items-center justify-center shadow-lg mb-2">
-            <Egg className="w-8 h-8" />
-          </div>
+          <img
+            src="/logo.jpeg"
+            alt="Breakfast Tracker logo"
+            className="inline-block w-16 h-16 rounded-3xl object-cover border border-white/10 shadow-lg mb-2"
+          />
           <div className="flex items-center justify-center gap-2">
             <h1 className="text-3xl font-black tracking-tight text-white">Breakfast</h1>
             <span className="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#6897FF]/20 text-[#8BB2FF] border border-[#6897FF]/30">
