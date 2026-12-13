@@ -64,9 +64,21 @@ export const api = {
   getCurrentUser: () => request('/auth/me'),
   logout: () => request('/auth/logout', { method: 'POST' }),
 
-  // Members
+  // App Settings (Billing / Salary Cycle)
+  getSettings: () => request('/settings'),
+  updateSettings: (payload) =>
+    request('/settings', { method: 'PUT', body: JSON.stringify(payload) }),
+
+  // Members & Private Personal Report
   getMembers: () => request('/members'),
   getMember: (id) => request(`/members/${id}`),
+  getMyReport: ({ year, month } = {}) => {
+    const params = new URLSearchParams();
+    if (year) params.set('year', year);
+    if (month) params.set('month', month);
+    const qs = params.toString();
+    return request(`/members/me/report${qs ? `?${qs}` : ''}`);
+  },
   createMember: (name, payment_info = '') =>
     request('/members', { method: 'POST', body: JSON.stringify({ name, payment_info }) }),
   updateMember: (id, payload) =>
@@ -122,6 +134,13 @@ export const api = {
     if (restaurantId) params.set('restaurant_id', restaurantId);
     if (excludeSessionId) params.set('exclude_session_id', excludeSessionId);
     return request(`/orders/last?${params.toString()}`);
+  },
+  getOrderSuggestion: (memberId, restaurantId, excludeSessionId) => {
+    const params = new URLSearchParams();
+    if (memberId) params.set('member_id', memberId);
+    if (restaurantId) params.set('restaurant_id', restaurantId);
+    if (excludeSessionId) params.set('exclude_session_id', excludeSessionId);
+    return request(`/orders/suggestion?${params.toString()}`);
   },
   getOrder: (id) => request(`/orders/${id}`),
   createOrder: (orderData) =>

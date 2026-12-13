@@ -116,52 +116,55 @@ export default function Login({ onLoginSuccess, showToast }) {
   };
 
   return (
-    <div className="min-h-screen bg-[#FFFDF9] flex flex-col justify-center items-center p-4 selection:bg-amber-100">
+    <div className="min-h-screen bg-[#090A0D] flex flex-col justify-center items-center p-4 selection:bg-[#6897FF]/30">
       <div className="max-w-md w-full space-y-6">
         <div className="text-center space-y-2">
-          <div className="inline-flex w-16 h-16 rounded-3xl bg-gradient-to-tr from-amber-500 via-orange-400 to-yellow-300 items-center justify-center text-white shadow-lg shadow-amber-300/50 mb-2">
-            <Egg className="w-9 h-9 drop-shadow-xs" />
+          <div className="inline-flex w-16 h-16 rounded-3xl bg-white text-zinc-950 items-center justify-center shadow-lg mb-2">
+            <Egg className="w-8 h-8" />
           </div>
           <div className="flex items-center justify-center gap-2">
-            <h1 className="text-3xl font-black tracking-tight text-stone-900">Breakfast</h1>
-            <span className="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-amber-200 text-amber-900">
+            <h1 className="text-3xl font-black tracking-tight text-white">Breakfast</h1>
+            <span className="text-xs font-bold uppercase tracking-wider px-2 py-0.5 rounded-md bg-[#6897FF]/20 text-[#8BB2FF] border border-[#6897FF]/30">
               Tracker
             </span>
           </div>
-          <p className="text-stone-500 text-sm font-medium">
-            Friends morning breakfast rounds &amp; menu ordering
+          <p className="text-zinc-400 text-sm font-medium">
+            Friends morning breakfast rounds &amp; spending analytics
           </p>
         </div>
 
-        <div className="bg-white rounded-3xl p-6 sm:p-8 border border-amber-200/80 shadow-md space-y-6">
+        <div className="bg-[#121418] rounded-3xl p-6 sm:p-8 border border-white/[0.08] shadow-2xl space-y-6">
           <div className="space-y-1.5 text-center">
-            <h2 className="text-xl font-black text-stone-900">Sign in with Google</h2>
-            <p className="text-xs text-stone-500 max-w-xs mx-auto leading-relaxed">
-              Sign in with your Google account to open a breakfast round, pick from restaurant menus, and track your share.
+            <h2 className="text-xl font-black text-white">Sign in with Google</h2>
+            <p className="text-xs text-zinc-400 max-w-xs mx-auto leading-relaxed">
+              Sign in with your Google account to open a breakfast round, pick from restaurant menus, and track your spending.
             </p>
           </div>
 
           {errorMessage && (
-            <div className="p-3.5 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 flex items-start gap-2.5 text-xs font-semibold">
-              <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-300 flex items-start gap-2.5 text-xs font-semibold">
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
               <span>{errorMessage}</span>
             </div>
           )}
 
           {configLoading ? (
-            <div className="py-6 flex flex-col items-center gap-2 text-stone-400 text-xs">
-              <Loader2 className="w-6 h-6 animate-spin text-amber-500" />
+            <div className="py-6 flex flex-col items-center gap-2 text-zinc-400 text-xs">
+              <Loader2 className="w-6 h-6 animate-spin text-[#6897FF]" />
               <span>Connecting to authentication service...</span>
             </div>
           ) : googleConfig.isConfigured ? (
             <div className="flex flex-col items-center gap-3.5">
               {/* Official Google Identity Button */}
-              <div ref={googleBtnRef} className="min-h-[44px] flex items-center justify-center" />
+              <div
+                ref={googleBtnRef}
+                className="min-h-[44px] w-full max-w-full overflow-x-auto flex items-center justify-center"
+              />
 
-              <div className="w-full flex items-center gap-3 text-[11px] text-stone-400 font-semibold">
-                <div className="flex-1 h-px bg-stone-200" />
+              <div className="w-full flex items-center gap-3 text-[11px] text-zinc-500 font-semibold">
+                <div className="flex-1 h-px bg-white/10" />
                 <span>or</span>
-                <div className="flex-1 h-px bg-stone-200" />
+                <div className="flex-1 h-px bg-white/10" />
               </div>
 
               {/* OAuth Redirect Fallback Button */}
@@ -169,30 +172,30 @@ export default function Login({ onLoginSuccess, showToast }) {
                 type="button"
                 onClick={handleRedirectLogin}
                 disabled={loading}
-                className="w-full py-3 px-4 rounded-2xl border border-stone-200 hover:border-amber-400 bg-white hover:bg-amber-50/40 text-stone-800 font-bold text-sm shadow-2xs transition-all flex items-center justify-center gap-3 disabled:opacity-50"
+                className="w-full py-3 px-4 rounded-2xl border border-white/10 hover:border-[#6897FF]/50 bg-[#191C22] hover:bg-[#20242C] text-white font-bold text-sm transition-all flex items-center justify-center gap-3 disabled:opacity-50"
               >
-                {loading ? <Loader2 className="w-5 h-5 animate-spin text-amber-600" /> : <GoogleIcon />}
+                {loading ? <Loader2 className="w-5 h-5 animate-spin text-[#6897FF]" /> : <GoogleIcon />}
                 <span>{loading ? 'Connecting to Google...' : 'Continue with Google'}</span>
               </button>
             </div>
           ) : (
-            <div className="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs text-amber-900 space-y-2">
+            <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-200 space-y-2">
               <p className="font-bold">Google OAuth is not configured yet</p>
-              <p className="text-amber-800 leading-relaxed">
-                Set <code className="bg-amber-100 px-1 rounded font-mono">GOOGLE_CLIENT_ID</code> and{' '}
-                <code className="bg-amber-100 px-1 rounded font-mono">GOOGLE_CLIENT_SECRET</code> in{' '}
+              <p className="text-amber-300/80 leading-relaxed">
+                Set <code className="bg-white/10 px-1 rounded font-mono">GOOGLE_CLIENT_ID</code> and{' '}
+                <code className="bg-white/10 px-1 rounded font-mono">GOOGLE_CLIENT_SECRET</code> in{' '}
                 <code className="font-mono">backend/.env</code> and restart the backend server.
               </p>
             </div>
           )}
 
-          <div className="pt-3 border-t border-stone-100 flex items-center justify-center gap-2 text-[11px] text-stone-400 font-medium">
-            <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
+          <div className="pt-3 border-t border-white/[0.08] flex items-center justify-center gap-2 text-[11px] text-zinc-400 font-medium">
+            <ShieldCheck className="w-4 h-4 text-emerald-400 shrink-0" />
             <span>Authenticated exclusively with Google OAuth 2.0</span>
           </div>
         </div>
 
-        <p className="text-center text-xs text-stone-400">
+        <p className="text-center text-xs text-zinc-500">
           Breakfast Tracker • Group Morning Ordering
         </p>
       </div>

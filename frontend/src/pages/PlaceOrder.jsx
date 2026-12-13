@@ -11,7 +11,6 @@ import {
   UtensilsCrossed,
   Crown,
   Lock,
-  RotateCcw,
   Vote,
 } from 'lucide-react';
 import api from '../services/api';
@@ -40,7 +39,8 @@ export default function PlaceOrder({
   const [existingOrders, setExistingOrders] = useState([]);
   const [restaurantMenu, setRestaurantMenu] = useState([]);
   const [roundSession, setRoundSession] = useState(currentSession);
-  const [lastOrder, setLastOrder] = useState(null);
+  const [autoPickedActive, setAutoPickedActive] = useState(false);
+  const [hasManualEdits, setHasManualEdits] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState(null);
@@ -86,7 +86,7 @@ export default function PlaceOrder({
           setSelectedMemberId((firstAvail || memberList[0]).id.toString());
         }
 
-        if (items.length === 0) {
+        if (items.length === 0 && !autoPickedActive && !hasManualEdits) {
           if (menu.length > 0) {
             setItems([
               {
@@ -112,7 +112,6 @@ export default function PlaceOrder({
     loadInitialData();
   }, [currentSession?.id]);
 
-  // Real-time menu or round updates via WebSocket
   useRealtimeEvents(
     ['session:updated', 'session:status_changed', 'restaurant:updated', 'order:created', 'order:deleted'],
     () => {
@@ -120,25 +119,59 @@ export default function PlaceOrder({
     }
   );
 
-  // Fetch member's previous order for 1-click "Repeat My Last Order"
+  // Smart Habit Suggestion: silently auto-pick member's most ordered items for this specific restaurant
   useEffect(() => {
     if (!selectedMemberId || editingOrder) {
-      setLastOrder(null);
+      setAutoPickedActive(false);
       return;
     }
 
+    let cancelled = false;
+    setHasManualEdits(false);
+    setAutoPickedActive(false);
+
     api
-      .getLastOrder(selectedMemberId, roundSession?.restaurant_id || null, roundSession?.id || null)
+      .getOrderSuggestion(
+        selectedMemberId,
+        roundSession?.restaurant_id || null,
+        roundSession?.id || null
+      )
       .then((res) => {
-        setLastOrder(res.data || null);
+        if (cancelled) return;
+        const data = res.data || null;
+
+        if (
+          data?.matched_restaurant &&
+          data?.auto_pick_recommended &&
+          data?.items?.length > 0
+        ) {
+          setItems(
+            data.items.map((it) => ({
+              menu_item_id: it.menu_item_id || null,
+              item_name: it.item_name,
+              quantity: it.quantity,
+              unit_price: it.unit_price,
+            }))
+          );
+          if (data.comment) {
+            setComment(data.comment);
+          }
+          setAutoPickedActive(true);
+        }
       })
-      .catch(() => setLastOrder(null));
+      .catch(() => {});
+
+    return () => {
+      cancelled = true;
+    };
   }, [selectedMemberId, roundSession?.restaurant_id, roundSession?.id, editingOrder]);
 
   useEffect(() => {
     if (editingOrder) {
       setSelectedMemberId(editingOrder.member_id.toString());
       setComment(editingOrder.comment || '');
+      setAutoPickedActive(false);
+      setHasManualEdits(true);
       if (editingOrder.items && editingOrder.items.length > 0) {
         setItems(
           editingOrder.items.map((it) => ({
@@ -154,23 +187,8 @@ export default function PlaceOrder({
     }
   }, [editingOrder, currentUser]);
 
-  const handleRepeatLastOrder = () => {
-    if (!lastOrder || !lastOrder.items?.length) return;
-    setItems(
-      lastOrder.items.map((it) => ({
-        menu_item_id: it.menu_item_id || null,
-        item_name: it.item_name,
-        quantity: it.quantity,
-        unit_price: it.unit_price,
-      }))
-    );
-    if (lastOrder.comment) {
-      setComment(lastOrder.comment);
-    }
-    showToast('Loaded your last order items!', 'success');
-  };
-
   const handleAddFromMenu = (menuItem) => {
+    setHasManualEdits(true);
     setItems((prev) => {
       const existingIndex = prev.findIndex(
         (it) =>
@@ -198,6 +216,7 @@ export default function PlaceOrder({
   };
 
   const handleAddCustomItem = (presetName = '', presetPrice = 20) => {
+    setHasManualEdits(true);
     setItems((prev) => [
       ...prev,
       {
@@ -214,10 +233,12 @@ export default function PlaceOrder({
       showToast('An order must contain at least one item', 'error');
       return;
     }
+    setHasManualEdits(true);
     setItems((prev) => prev.filter((_, idx) => idx !== index));
   };
 
   const handleItemChange = (index, field, value) => {
+    setHasManualEdits(true);
     setItems((prev) => {
       const updated = [...prev];
       updated[index] = {
@@ -346,8 +367,8 @@ export default function PlaceOrder({
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh] gap-3">
-        <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
-        <p className="text-stone-500 font-medium text-sm">Loading breakfast menu...</p>
+        <div className="w-10 h-10 border-4 border-[#6897FF] border-t-transparent rounded-full animate-spin" />
+        <p className="text-zinc-400 font-medium text-sm">Loading breakfast menu...</p>
       </div>
     );
   }
@@ -361,29 +382,29 @@ export default function PlaceOrder({
 
   return (
     <div className="max-w-4xl mx-auto space-y-6 pb-16">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between gap-3 flex-wrap">
         <div className="space-y-1">
           <button
             onClick={() => {
               if (editingOrder) setEditingOrder(null);
               setCurrentPage('dashboard');
             }}
-            className="inline-flex items-center gap-1.5 text-xs font-bold text-stone-500 hover:text-amber-800 transition-colors mb-1"
+            className="inline-flex items-center gap-1.5 text-xs font-bold text-zinc-400 hover:text-white transition-colors mb-1"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to Dashboard
+            <ArrowLeft className="w-3.5 h-3.5" /> Back to Overview
           </button>
-          <h1 className="text-2xl sm:text-3xl font-black text-stone-900 tracking-tight">
+          <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
             {editingOrder ? 'Edit Breakfast Order' : 'Place Breakfast Order'}
           </h1>
-          <div className="flex flex-wrap items-center gap-2 text-xs text-stone-500">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-zinc-400">
             {roundSession?.restaurant_name && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 font-bold">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#6897FF]/15 text-[#8BB2FF] border border-[#6897FF]/30 font-bold">
                 <UtensilsCrossed className="w-3 h-3" /> {roundSession.restaurant_name}
               </span>
             )}
             {roundSession?.leader_name && (
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-stone-100 text-stone-700 font-semibold">
-                <Crown className="w-3 h-3 text-amber-600" /> Lead: {roundSession.leader_name}
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-[#191C22] border border-white/[0.08] text-zinc-200 font-semibold">
+                <Crown className="w-3 h-3 text-amber-400" /> Lead: {roundSession.leader_name}
               </span>
             )}
             <span>{roundSession?.session_date}</span>
@@ -398,7 +419,7 @@ export default function PlaceOrder({
               setComment('');
               setItems([{ menu_item_id: null, item_name: 'Foul', quantity: 1, unit_price: 30 }]);
             }}
-            className="px-3 py-1.5 rounded-xl border border-stone-200 text-xs font-semibold text-stone-600 hover:bg-stone-50"
+            className="px-3 py-1.5 rounded-xl border border-white/10 bg-[#121418] text-xs font-semibold text-zinc-300 hover:text-white"
           >
             Cancel Edit
           </button>
@@ -406,20 +427,20 @@ export default function PlaceOrder({
       </div>
 
       {isVoting && (
-        <div className="p-4 rounded-2xl bg-amber-50 border-2 border-amber-300 text-amber-950 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-start gap-3">
-            <Vote className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+            <Vote className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
             <div className="text-xs space-y-1">
               <p className="font-bold">Restaurant voting is currently open!</p>
-              <p className="text-amber-800">
-                Cast your vote for today's restaurant first. Ordering unlocks once the Round Leader picks the winner.
+              <p className="text-amber-200/80">
+                Cast your vote for today&apos;s restaurant first. Ordering unlocks once the Round Leader picks the winner.
               </p>
             </div>
           </div>
           <button
             type="button"
             onClick={() => setCurrentPage('dashboard')}
-            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shrink-0"
+            className="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-zinc-950 text-xs font-bold shrink-0"
           >
             Go Vote Now &rarr;
           </button>
@@ -427,15 +448,15 @@ export default function PlaceOrder({
       )}
 
       {!isVoting && isRoundBlocked && (
-        <div className="p-4 rounded-2xl bg-orange-50 border border-orange-200 text-orange-950 flex items-start gap-3">
-          <Lock className="w-5 h-5 text-orange-600 shrink-0 mt-0.5" />
+        <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-200 flex items-start gap-3">
+          <Lock className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
           <div className="text-xs space-y-1">
             <p className="font-bold">
               {roundSession?.status === 'locked'
                 ? 'This breakfast round is currently locked by the Round Leader.'
-                : 'This breakfast session is completed and read-only.'}
+                : 'This breakfast session is closed and read-only.'}
             </p>
-            <p className="text-orange-800">
+            <p className="text-rose-200/80">
               New orders or edits cannot be submitted unless the Round Leader reopens ordering in Order Overview.
             </p>
           </div>
@@ -443,24 +464,24 @@ export default function PlaceOrder({
       )}
 
       {formError && (
-        <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 text-rose-900 flex items-start gap-3">
-          <AlertCircle className="w-5 h-5 text-rose-600 shrink-0 mt-0.5" />
+        <div className="p-4 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-200 flex items-start gap-3">
+          <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
           <div className="text-sm font-semibold">{formError}</div>
         </div>
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Step 1: Member Selection */}
-        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-stone-200/80 shadow-sm space-y-4">
+        <div className="bg-[#121418] rounded-[24px] p-5 sm:p-6 border border-white/[0.08] space-y-4">
           <div className="flex items-center justify-between">
-            <label className="block text-sm font-bold text-stone-900">
-              Who is this order for? <span className="text-amber-600">*</span>
+            <label className="block text-sm font-bold text-white">
+              Who is this order for? <span className="text-[#6897FF]">*</span>
             </label>
             {(orderForOther || !currentUser) && (
               <button
                 type="button"
                 onClick={() => setShowAddMember(!showAddMember)}
-                className="text-xs font-bold text-amber-700 hover:text-amber-800 flex items-center gap-1"
+                className="text-xs font-bold text-[#8BB2FF] hover:text-white flex items-center gap-1"
               >
                 <UserPlus className="w-3.5 h-3.5" />
                 {showAddMember ? 'Close' : '+ Add Friend'}
@@ -469,19 +490,19 @@ export default function PlaceOrder({
           </div>
 
           {showAddMember && (
-            <div className="p-3.5 rounded-xl bg-[#FAF5ED] border border-amber-200 flex flex-col sm:flex-row gap-2">
+            <div className="p-3.5 rounded-xl bg-[#191C22] border border-white/[0.08] flex flex-col sm:flex-row gap-2">
               <input
                 type="text"
                 placeholder="Enter friend's name..."
                 value={newMemberName}
                 onChange={(e) => setNewMemberName(e.target.value)}
-                className="flex-1 px-3.5 py-2 text-sm rounded-lg border border-stone-200 focus:outline-none focus:ring-2 focus:ring-amber-500 bg-white"
+                className="flex-1 px-3.5 py-2 text-sm rounded-lg border border-white/10 focus:outline-none focus:ring-2 focus:ring-[#6897FF] bg-[#121418] text-white"
               />
               <button
                 type="button"
                 onClick={handleQuickAddMember}
                 disabled={addingMember || !newMemberName.trim()}
-                className="px-4 py-2 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white rounded-lg text-xs font-bold shadow-sm shrink-0"
+                className="px-4 py-2 bg-[#6897FF] hover:bg-[#5484F5] disabled:opacity-50 text-white rounded-lg text-xs font-bold shrink-0"
               >
                 {addingMember ? 'Adding...' : 'Save Member'}
               </button>
@@ -489,32 +510,32 @@ export default function PlaceOrder({
           )}
 
           {currentUser && !editingOrder && !orderForOther ? (
-            <div className="flex items-center justify-between p-3.5 rounded-xl bg-amber-50/80 border border-amber-200">
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-2xl bg-[#191C22] border border-white/[0.08]">
               <div className="flex items-center gap-3">
                 {currentUser.avatar_url ? (
                   <img
                     src={currentUser.avatar_url}
                     alt={currentUser.name}
-                    className="w-10 h-10 rounded-full border border-amber-300 object-cover"
+                    className="w-10 h-10 rounded-full border border-white/15 object-cover"
                     referrerPolicy="no-referrer"
                   />
                 ) : (
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-amber-400 to-orange-400 text-white font-bold flex items-center justify-center shadow-xs">
+                  <div className="w-10 h-10 rounded-full bg-[#6897FF] text-white font-bold flex items-center justify-center">
                     {currentUser.name.charAt(0).toUpperCase()}
                   </div>
                 )}
                 <div>
-                  <p className="font-bold text-sm text-stone-900">
-                    Ordering as <span className="text-amber-900 font-black">{currentUser.name}</span>
+                  <p className="font-bold text-sm text-white">
+                    Ordering as <span className="text-[#8BB2FF]">{currentUser.name}</span>
                   </p>
-                  <p className="text-xs text-stone-500">{currentUser.email || 'Google Account'}</p>
+                  <p className="text-xs text-zinc-400">{currentUser.email || 'Google Account'}</p>
                 </div>
               </div>
               {(!roundSession?.leader_id || currentUser.id === roundSession.leader_id) && (
                 <button
                   type="button"
                   onClick={() => setOrderForOther(true)}
-                  className="text-xs font-bold text-amber-700 hover:text-amber-900 underline"
+                  className="text-xs font-bold text-[#8BB2FF] hover:text-white underline"
                 >
                   Order for a friend
                 </button>
@@ -526,7 +547,7 @@ export default function PlaceOrder({
                 value={selectedMemberId}
                 disabled={!!editingOrder}
                 onChange={(e) => setSelectedMemberId(e.target.value)}
-                className="w-full px-4 py-3 rounded-xl border border-stone-200 bg-stone-50/50 text-stone-900 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white transition-all disabled:opacity-60"
+                className="w-full px-4 py-3 rounded-xl border border-white/10 bg-[#191C22] text-white font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-[#6897FF] disabled:opacity-60"
               >
                 <option value="" disabled>
                   Select member name...
@@ -551,7 +572,7 @@ export default function PlaceOrder({
                       setOrderForOther(false);
                       setSelectedMemberId(currentUser.id.toString());
                     }}
-                    className="text-xs font-bold text-stone-600 hover:text-amber-800 underline"
+                    className="text-xs font-bold text-zinc-400 hover:text-white underline"
                   >
                     &larr; Switch back to {currentUser.name}
                   </button>
@@ -560,33 +581,9 @@ export default function PlaceOrder({
             </div>
           )}
 
-          {/* Repeat Last Order Button */}
-          {lastOrder && !editingOrder && !existingOrderForSelected && (
-            <div className="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div className="text-xs text-emerald-950">
-                <span className="font-bold">The Usual: </span>
-                <span className="text-emerald-800">
-                  {lastOrder.items.map((it) => `${it.quantity}× ${it.item_name}`).join(', ')}
-                </span>
-                {lastOrder.restaurant_name && (
-                  <span className="text-[11px] text-emerald-700 ml-1">
-                    ({lastOrder.restaurant_name})
-                  </span>
-                )}
-              </div>
-              <button
-                type="button"
-                onClick={handleRepeatLastOrder}
-                className="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 shrink-0 transition-colors"
-              >
-                <RotateCcw className="w-3.5 h-3.5" /> Repeat My Last Order
-              </button>
-            </div>
-          )}
-
           {existingOrderForSelected && (
-            <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 flex items-start gap-3">
-              <Info className="w-5 h-5 text-amber-700 shrink-0 mt-0.5" />
+            <div className="p-3.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-200 flex items-start gap-3">
+              <Info className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
               <div className="text-xs space-y-1">
                 <p className="font-bold">
                   {existingOrderForSelected.member_name} already placed an order in this round (
@@ -595,9 +592,9 @@ export default function PlaceOrder({
                 <button
                   type="button"
                   onClick={() => setEditingOrder(existingOrderForSelected)}
-                  className="font-extrabold underline text-amber-950 hover:text-black"
+                  className="font-extrabold underline text-white hover:text-[#8BB2FF]"
                 >
-                  Load &amp; edit {existingOrderForSelected.member_name}'s order &rarr;
+                  Load &amp; edit {existingOrderForSelected.member_name}&apos;s order &rarr;
                 </button>
               </div>
             </div>
@@ -605,22 +602,22 @@ export default function PlaceOrder({
         </div>
 
         {/* Step 2: Restaurant Menu Picker */}
-        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-stone-200/80 shadow-sm space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-stone-100">
+        <div className="bg-[#121418] rounded-[24px] p-5 sm:p-6 border border-white/[0.08] space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2 border-b border-white/[0.08]">
             <div>
-              <h2 className="text-sm font-bold text-stone-900 flex items-center gap-1.5">
-                <ShoppingBag className="w-4 h-4 text-amber-600" />
+              <h2 className="text-sm font-bold text-white flex items-center gap-1.5">
+                <ShoppingBag className="w-4 h-4 text-[#6897FF]" />
                 {roundSession?.restaurant_name
                   ? `${roundSession.restaurant_name} Menu`
                   : 'Breakfast Items & Quantities'}
               </h2>
-              <p className="text-xs text-stone-500">
+              <p className="text-xs text-zinc-400">
                 {restaurantMenu.length > 0
                   ? 'Click any dish below to add it to your order (click again to increase quantity).'
                   : 'Add dishes, specify quantity & unit price.'}
               </p>
             </div>
-            <span className="text-xs font-bold text-stone-500 bg-stone-100 px-2.5 py-1 rounded-full">
+            <span className="text-xs font-bold text-zinc-300 bg-[#191C22] border border-white/[0.06] px-2.5 py-1 rounded-full self-start sm:self-center">
               {totalItemsCount} total items
             </span>
           </div>
@@ -629,7 +626,7 @@ export default function PlaceOrder({
             <div className="space-y-4">
               {Object.entries(groupedMenu).map(([category, dishes]) => (
                 <div key={category} className="space-y-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
                     {category}
                   </span>
                   <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2">
@@ -646,21 +643,21 @@ export default function PlaceOrder({
                           onClick={() => handleAddFromMenu(dish)}
                           className={`p-2.5 rounded-xl border text-left transition-all flex flex-col justify-between gap-1 ${
                             inCart
-                              ? 'bg-amber-50 border-amber-400 ring-1 ring-amber-300'
-                              : 'bg-[#FAF5ED]/60 hover:bg-amber-50 border-amber-200/60 hover:border-amber-300'
+                              ? 'bg-[#6897FF]/15 border-[#6897FF] ring-1 ring-[#6897FF]/40'
+                              : 'bg-[#191C22] hover:bg-[#20242C] border-white/[0.08] hover:border-white/20'
                           }`}
                         >
-                          <div className="flex items-start justify-between gap-1">
-                            <span className="text-xs font-bold text-stone-900 leading-tight">
+                          <div className="flex items-start justify-between gap-1 min-w-0">
+                            <span className="text-xs font-bold text-white leading-tight break-words min-w-0">
                               {dish.name}
                             </span>
                             {inCart && (
-                              <span className="px-1.5 py-0.5 rounded-md bg-amber-500 text-white text-[10px] font-black shrink-0">
+                              <span className="px-1.5 py-0.5 rounded-md bg-[#6897FF] text-white text-[10px] font-black shrink-0">
                                 {inCart.quantity}×
                               </span>
                             )}
                           </div>
-                          <span className="text-[11px] font-black text-amber-700">
+                          <span className="text-[11px] font-black text-[#8BB2FF]">
                             {dish.price} EGP
                           </span>
                         </button>
@@ -672,7 +669,7 @@ export default function PlaceOrder({
             </div>
           ) : (
             <div className="space-y-1.5">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-stone-400">
+              <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-500">
                 Quick Add Favorites:
               </span>
               <div className="flex flex-wrap gap-1.5">
@@ -681,10 +678,10 @@ export default function PlaceOrder({
                     key={preset.name}
                     type="button"
                     onClick={() => handleAddCustomItem(preset.name, preset.defaultPrice)}
-                    className="px-2.5 py-1 rounded-lg bg-[#FAF5ED] hover:bg-amber-100/90 border border-amber-200/70 text-xs font-semibold text-stone-800 transition-colors flex items-center gap-1.5"
+                    className="px-2.5 py-1 rounded-lg bg-[#191C22] hover:bg-[#232730] border border-white/[0.08] text-xs font-semibold text-zinc-200 transition-colors flex items-center gap-1.5"
                   >
                     <span>{preset.name}</span>
-                    <span className="text-[10px] text-amber-700 font-bold">
+                    <span className="text-[10px] text-[#8BB2FF] font-bold">
                       {preset.defaultPrice} EGP
                     </span>
                   </button>
@@ -694,8 +691,8 @@ export default function PlaceOrder({
           )}
 
           {/* Selected Order Items */}
-          <div className="space-y-3 pt-2 border-t border-stone-100">
-            <span className="text-xs font-bold text-stone-700">Your Selected Items:</span>
+          <div className="space-y-3 pt-2 border-t border-white/[0.08]">
+            <span className="text-xs font-bold text-zinc-300">Your Selected Items:</span>
             {items.map((item, index) => {
               const lineTotal =
                 (parseInt(item.quantity, 10) || 0) * (parseFloat(item.unit_price) || 0);
@@ -703,99 +700,98 @@ export default function PlaceOrder({
               return (
                 <div
                   key={index}
-                  className="p-3.5 rounded-xl bg-stone-50/70 border border-stone-200/80 hover:border-amber-200 transition-all flex flex-col md:flex-row md:items-center gap-3"
+                  className="p-3 sm:p-3.5 rounded-xl bg-[#191C22] border border-white/[0.08] hover:border-white/20 transition-all flex flex-col md:flex-row md:items-center gap-2.5 sm:gap-3"
                 >
-                  <div className="flex-1">
-                    <label className="block text-[11px] font-bold text-stone-500 mb-1 md:hidden">
-                      Food Item
-                    </label>
+                  <div className="flex items-center gap-2 flex-1 min-w-0">
                     <input
                       type="text"
                       placeholder="Item name"
                       value={item.item_name}
                       onChange={(e) => handleItemChange(index, 'item_name', e.target.value)}
-                      className="w-full px-3 py-2 rounded-lg border border-stone-200 bg-white font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                      className="w-full min-w-0 px-3 py-2 rounded-lg border border-white/10 bg-[#121418] text-white font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-[#6897FF]"
                       required
                     />
-                  </div>
-
-                  <div className="w-full md:w-32">
-                    <label className="block text-[11px] font-bold text-stone-500 mb-1 md:hidden">
-                      Quantity
-                    </label>
-                    <div className="flex items-center">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleItemChange(
-                            index,
-                            'quantity',
-                            Math.max(1, (parseInt(item.quantity, 10) || 1) - 1)
-                          )
-                        }
-                        className="w-8 h-9 rounded-l-lg bg-stone-200 hover:bg-stone-300 font-bold text-stone-700 flex items-center justify-center transition-colors"
-                      >
-                        -
-                      </button>
-                      <input
-                        type="number"
-                        min="1"
-                        value={item.quantity}
-                        onChange={(e) => handleItemChange(index, 'quantity', e.target.value)}
-                        className="w-full h-9 text-center border-y border-stone-200 bg-white font-bold text-sm focus:outline-none focus:ring-1 focus:ring-amber-500"
-                        required
-                      />
-                      <button
-                        type="button"
-                        onClick={() =>
-                          handleItemChange(
-                            index,
-                            'quantity',
-                            (parseInt(item.quantity, 10) || 0) + 1
-                          )
-                        }
-                        className="w-8 h-9 rounded-r-lg bg-stone-200 hover:bg-stone-300 font-bold text-stone-700 flex items-center justify-center transition-colors"
-                      >
-                        +
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="w-full md:w-32">
-                    <label className="block text-[11px] font-bold text-stone-500 mb-1 md:hidden">
-                      Unit Price (EGP)
-                    </label>
-                    <div className="relative">
-                      <input
-                        type="number"
-                        min="0"
-                        step="0.5"
-                        value={item.unit_price}
-                        onChange={(e) => handleItemChange(index, 'unit_price', e.target.value)}
-                        className="w-full px-3 py-2 pr-10 rounded-lg border border-stone-200 bg-white font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-amber-500 text-right"
-                        required
-                      />
-                      <span className="absolute right-2.5 top-2.5 text-[10px] font-bold text-stone-400 pointer-events-none">
-                        EGP
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="w-full md:w-28 text-right flex md:flex-col justify-between items-center md:items-end">
-                    <span className="text-[11px] text-stone-400 font-medium md:hidden">
-                      Item Total
-                    </span>
-                    <span className="text-sm font-black text-stone-900">
-                      {lineTotal.toFixed(0)} <span className="text-[10px] text-amber-700">EGP</span>
-                    </span>
-                  </div>
-
-                  <div className="shrink-0 text-right">
                     <button
                       type="button"
                       onClick={() => handleRemoveItem(index)}
                       disabled={items.length <= 1}
-                      className="p-2 text-stone-400 hover:text-rose-600 disabled:opacity-30 transition-colors rounded-lg hover:bg-rose-50"
+                      className="md:hidden p-2 text-zinc-400 hover:text-rose-400 disabled:opacity-30 transition-colors rounded-lg hover:bg-rose-500/10 shrink-0"
+                      title="Remove item"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  <div className="grid grid-cols-12 md:flex items-center gap-2 md:gap-3">
+                    <div className="col-span-5 md:w-32">
+                      <div className="flex items-center">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleItemChange(
+                              index,
+                              'quantity',
+                              Math.max(1, (parseInt(item.quantity, 10) || 1) - 1)
+                            )
+                          }
+                          className="w-8 h-9 rounded-l-lg bg-[#232732] hover:bg-[#2C3140] font-bold text-white flex items-center justify-center transition-colors shrink-0"
+                        >
+                          -
+                        </button>
+                        <input
+                          type="number"
+                          min="1"
+                          value={item.quantity}
+                          onChange={(e) => handleItemChange(index, 'quantity', e.target.value)}
+                          className="w-full min-w-0 h-9 text-center border-y border-white/10 bg-[#121418] text-white font-bold text-sm focus:outline-none focus:ring-1 focus:ring-[#6897FF]"
+                          required
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            handleItemChange(
+                              index,
+                              'quantity',
+                              (parseInt(item.quantity, 10) || 0) + 1
+                            )
+                          }
+                          className="w-8 h-9 rounded-r-lg bg-[#232732] hover:bg-[#2C3140] font-bold text-white flex items-center justify-center transition-colors shrink-0"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="col-span-4 md:w-32">
+                      <div className="relative">
+                        <input
+                          type="number"
+                          min="0"
+                          step="0.5"
+                          value={item.unit_price}
+                          onChange={(e) => handleItemChange(index, 'unit_price', e.target.value)}
+                          className="w-full px-2.5 sm:px-3 py-2 pr-9 sm:pr-10 rounded-lg border border-white/10 bg-[#121418] text-white font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-[#6897FF] text-right"
+                          required
+                        />
+                        <span className="absolute right-2 sm:right-2.5 top-2.5 text-[10px] font-bold text-zinc-500 pointer-events-none">
+                          EGP
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="col-span-3 md:w-24 text-right">
+                      <span className="text-sm font-black text-white whitespace-nowrap">
+                        {lineTotal.toFixed(0)} <span className="text-[10px] text-[#6897FF]">EGP</span>
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="hidden md:block shrink-0 text-right">
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveItem(index)}
+                      disabled={items.length <= 1}
+                      className="p-2 text-zinc-400 hover:text-rose-400 disabled:opacity-30 transition-colors rounded-lg hover:bg-rose-500/10"
                       title="Remove item"
                     >
                       <Trash2 className="w-4 h-4" />
@@ -809,44 +805,44 @@ export default function PlaceOrder({
           <button
             type="button"
             onClick={() => handleAddCustomItem('', 20)}
-            className="w-full py-2.5 px-4 rounded-xl border border-dashed border-amber-300 hover:border-amber-500 bg-[#FAF5ED]/50 hover:bg-[#FAF5ED] text-amber-800 text-xs font-bold transition-all flex items-center justify-center gap-1.5"
+            className="w-full py-2.5 px-4 rounded-xl border border-dashed border-white/15 hover:border-[#6897FF] bg-[#191C22]/60 hover:bg-[#191C22] text-zinc-300 hover:text-white text-xs font-bold transition-all flex items-center justify-center gap-1.5"
           >
-            <Plus className="w-4 h-4 text-amber-600" /> Add Custom Item (not on menu)
+            <Plus className="w-4 h-4 text-[#6897FF]" /> Add Custom Item (not on menu)
           </button>
         </div>
 
         {/* Step 3: Special Instructions */}
-        <div className="bg-white rounded-2xl p-5 sm:p-6 border border-stone-200/80 shadow-sm space-y-2">
-          <label className="block text-sm font-bold text-stone-900">
+        <div className="bg-[#121418] rounded-[24px] p-5 sm:p-6 border border-white/[0.08] space-y-2">
+          <label className="block text-sm font-bold text-white">
             Special Instructions / Comments{' '}
-            <span className="text-stone-400 font-normal">(Optional)</span>
+            <span className="text-zinc-500 font-normal">(Optional)</span>
           </label>
           <textarea
             rows="2"
             placeholder="e.g. Extra tahini please, warm bread, no spicy..."
             value={comment}
             onChange={(e) => setComment(e.target.value)}
-            className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 bg-stone-50/50 text-sm focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white transition-all resize-none"
+            className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-[#191C22] text-white placeholder-zinc-500 text-sm focus:outline-none focus:ring-2 focus:ring-[#6897FF] transition-all resize-none"
           />
         </div>
 
         {/* Submit Bar */}
-        <div className="bg-gradient-to-r from-stone-900 to-stone-800 text-white rounded-2xl p-5 sm:p-6 shadow-md flex flex-col sm:flex-row items-center justify-between gap-4">
+        <div className="bg-[#121418] border border-white/[0.08] rounded-[24px] p-5 sm:p-6 flex flex-col sm:flex-row items-center justify-between gap-4">
           <div>
-            <span className="text-xs text-stone-400 font-medium">
+            <span className="text-xs text-zinc-400 font-medium">
               Food Subtotal (+ delivery share calculated in Order Overview)
             </span>
             <div className="flex items-baseline gap-2">
-              <span className="text-3xl font-black text-amber-400">{orderTotal.toFixed(0)}</span>
-              <span className="text-sm font-bold text-white">EGP</span>
-              <span className="text-xs text-stone-400 ml-2">({totalItemsCount} items)</span>
+              <span className="text-3xl font-black text-white tabular-nums">{orderTotal.toFixed(0)}</span>
+              <span className="text-sm font-bold text-[#6897FF]">EGP</span>
+              <span className="text-xs text-zinc-500 ml-2">({totalItemsCount} items)</span>
             </div>
           </div>
 
           <button
             type="submit"
             disabled={submitting || isRoundBlocked || (existingOrderForSelected && !editingOrder)}
-            className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-stone-950 font-black text-sm shadow-md transition-all hover:scale-[1.02] active:scale-[0.98] flex items-center justify-center gap-2"
+            className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-white hover:bg-zinc-200 disabled:opacity-50 text-zinc-950 font-black text-sm shadow-md transition-all flex items-center justify-center gap-2"
           >
             {submitting ? (
               'Submitting...'
@@ -854,7 +850,7 @@ export default function PlaceOrder({
               'Update Order'
             ) : (
               <>
-                <CheckCircle2 className="w-4 h-4 text-stone-950" />
+                <CheckCircle2 className="w-4 h-4" />
                 Submit Breakfast Order
               </>
             )}

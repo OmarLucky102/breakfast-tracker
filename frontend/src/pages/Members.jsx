@@ -12,7 +12,7 @@ import {
 import api from '../services/api';
 import { useRealtimeEvents } from '../hooks/useRealtimeEvent';
 
-export default function Members({ currentUser, showToast }) {
+export default function Members({ currentUser, setCurrentPage, showToast }) {
   const [members, setMembers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -25,7 +25,6 @@ export default function Members({ currentUser, showToast }) {
   const [editingName, setEditingName] = useState('');
   const [editingPaymentInfo, setEditingPaymentInfo] = useState('');
   const [updating, setUpdating] = useState(false);
-
   const [deletingId, setDeletingId] = useState(null);
 
   const loadMembers = async ({ silent = false } = {}) => {
@@ -128,8 +127,8 @@ export default function Members({ currentUser, showToast }) {
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[50vh] gap-3">
-        <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
-        <p className="text-stone-500 font-medium text-sm">Loading group members...</p>
+        <div className="w-10 h-10 border-4 border-[#6897FF] border-t-transparent rounded-full animate-spin" />
+        <p className="text-zinc-400 font-medium text-sm">Loading group members...</p>
       </div>
     );
   }
@@ -137,24 +136,23 @@ export default function Members({ currentUser, showToast }) {
   return (
     <div className="space-y-6 max-w-5xl mx-auto pb-16">
       <div>
-        <h1 className="text-2xl sm:text-3xl font-black text-stone-900 tracking-tight flex items-center gap-2.5">
-          <Users className="w-7 h-7 text-amber-600" />
+        <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight flex items-center gap-2.5">
+          <Users className="w-7 h-7 text-[#6897FF]" />
           Breakfast Group Members
         </h1>
-        <p className="text-stone-500 text-sm mt-1">
+        <p className="text-zinc-400 text-sm mt-1">
           Manage group friends and save InstaPay / Vodafone Cash handles for when you lead a round.
         </p>
       </div>
 
-      {/* Add Member Bar */}
-      <div className="bg-white rounded-3xl p-5 sm:p-6 border border-stone-200/80 shadow-sm">
-        <form onSubmit={handleAddMember} className="flex flex-col sm:flex-row gap-3">
+      <div className="bg-[#121418] rounded-[24px] p-5 sm:p-6 border border-white/[0.08]">
+        <form onSubmit={handleAddMember} className="flex flex-col md:flex-row gap-3">
           <input
             type="text"
             placeholder="Friend's name (e.g. Mostafa)..."
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            className="flex-1 px-4 py-3 rounded-2xl border border-stone-200 bg-stone-50/50 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white transition-all"
+            className="flex-1 px-4 py-3 rounded-2xl border border-white/10 bg-[#191C22] text-white placeholder-zinc-500 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#6897FF]"
             required
           />
           <input
@@ -162,12 +160,12 @@ export default function Members({ currentUser, showToast }) {
             placeholder="InstaPay / Vodafone Cash (optional)"
             value={newPaymentInfo}
             onChange={(e) => setNewPaymentInfo(e.target.value)}
-            className="flex-1 px-4 py-3 rounded-2xl border border-stone-200 bg-stone-50/50 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-amber-500 focus:bg-white transition-all"
+            className="flex-1 px-4 py-3 rounded-2xl border border-white/10 bg-[#191C22] text-white placeholder-zinc-500 text-sm font-semibold focus:outline-none focus:ring-2 focus:ring-[#6897FF]"
           />
           <button
             type="submit"
             disabled={adding || !newName.trim()}
-            className="px-6 py-3 rounded-2xl bg-amber-500 hover:bg-amber-600 disabled:opacity-50 text-white font-bold text-sm shadow-sm transition-all flex items-center justify-center gap-2 shrink-0"
+            className="px-6 py-3 rounded-2xl bg-white hover:bg-zinc-200 disabled:opacity-50 text-zinc-950 font-extrabold text-sm transition-all flex items-center justify-center gap-2 shrink-0"
           >
             <UserPlus className="w-4 h-4" />
             {adding ? 'Adding...' : 'Add Member'}
@@ -175,32 +173,30 @@ export default function Members({ currentUser, showToast }) {
         </form>
       </div>
 
-      {/* Search and Count */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-bold text-stone-800">Total Friends:</span>
-          <span className="px-2.5 py-0.5 rounded-full bg-amber-100 text-amber-900 text-xs font-black">
+          <span className="text-sm font-bold text-zinc-300">Total Friends:</span>
+          <span className="px-2.5 py-0.5 rounded-full bg-[#6897FF]/15 text-[#8BB2FF] text-xs font-black">
             {members.length}
           </span>
         </div>
 
         <div className="relative w-full sm:w-64">
-          <Search className="w-4 h-4 text-stone-400 absolute left-3 top-2.5" />
+          <Search className="w-4 h-4 text-zinc-500 absolute left-3 top-2.5" />
           <input
             type="text"
             placeholder="Search member..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-stone-200 bg-white text-xs font-medium focus:outline-none focus:ring-1 focus:ring-amber-500"
+            className="w-full pl-9 pr-3 py-1.5 rounded-xl border border-white/10 bg-[#121418] text-white placeholder-zinc-500 text-xs font-medium focus:outline-none focus:ring-1 focus:ring-[#6897FF]"
           />
         </div>
       </div>
 
-      {/* Members Grid */}
       {filteredMembers.length === 0 ? (
-        <div className="bg-white rounded-3xl p-10 border border-dashed border-stone-300 text-center space-y-2">
-          <p className="text-stone-500 text-sm font-medium">No members found</p>
-          <p className="text-xs text-stone-400">Add group members above to get started</p>
+        <div className="bg-[#121418] rounded-[24px] p-10 border border-dashed border-white/15 text-center space-y-2">
+          <p className="text-zinc-300 text-sm font-medium">No members found</p>
+          <p className="text-xs text-zinc-500">Add group members above to get started</p>
         </div>
       ) : (
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -211,8 +207,8 @@ export default function Members({ currentUser, showToast }) {
             return (
               <div
                 key={member.id}
-                className={`bg-white rounded-3xl p-5 border shadow-sm hover:shadow transition-all space-y-4 flex flex-col justify-between ${
-                  isSelf ? 'border-amber-300 ring-1 ring-amber-200' : 'border-stone-200/80'
+                className={`bg-[#121418] rounded-[24px] p-5 border transition-all space-y-4 flex flex-col justify-between ${
+                  isSelf ? 'border-[#6897FF]/50' : 'border-white/[0.08]'
                 }`}
               >
                 <div>
@@ -222,11 +218,11 @@ export default function Members({ currentUser, showToast }) {
                         <img
                           src={member.avatar_url}
                           alt={member.name}
-                          className="w-11 h-11 rounded-2xl object-cover border border-amber-200 shrink-0"
+                          className="w-11 h-11 rounded-2xl object-cover border border-white/15 shrink-0"
                           referrerPolicy="no-referrer"
                         />
                       ) : (
-                        <div className="w-11 h-11 rounded-2xl bg-gradient-to-tr from-amber-400 to-orange-400 text-white font-black text-base flex items-center justify-center shadow-xs shrink-0">
+                        <div className="w-11 h-11 rounded-2xl bg-[#6897FF] text-white font-black text-base flex items-center justify-center shrink-0">
                           {member.name.charAt(0).toUpperCase()}
                         </div>
                       )}
@@ -237,7 +233,7 @@ export default function Members({ currentUser, showToast }) {
                             type="text"
                             value={editingName}
                             onChange={(e) => setEditingName(e.target.value)}
-                            className="w-full px-2 py-1 rounded-lg border border-amber-400 text-xs font-bold focus:outline-none"
+                            className="w-full px-2 py-1 rounded-lg border border-[#6897FF] bg-[#191C22] text-white text-xs font-bold focus:outline-none"
                             autoFocus
                           />
                           <input
@@ -245,7 +241,7 @@ export default function Members({ currentUser, showToast }) {
                             placeholder="InstaPay / Cash info"
                             value={editingPaymentInfo}
                             onChange={(e) => setEditingPaymentInfo(e.target.value)}
-                            className="w-full px-2 py-1 rounded-lg border border-stone-200 text-xs focus:outline-none"
+                            className="w-full px-2 py-1 rounded-lg border border-white/10 bg-[#191C22] text-white text-xs focus:outline-none"
                           />
                           <div className="flex items-center gap-1">
                             <button
@@ -257,7 +253,7 @@ export default function Members({ currentUser, showToast }) {
                             </button>
                             <button
                               onClick={cancelEdit}
-                              className="px-2 py-1 rounded bg-stone-200 text-stone-600 hover:bg-stone-300 text-[11px] font-bold flex items-center gap-1"
+                              className="px-2 py-1 rounded bg-white/10 text-zinc-300 hover:bg-white/20 text-[11px] font-bold flex items-center gap-1"
                             >
                               <X className="w-3 h-3" /> Cancel
                             </button>
@@ -265,21 +261,23 @@ export default function Members({ currentUser, showToast }) {
                         </div>
                       ) : (
                         <div className="min-w-0">
-                          <h3 className="font-extrabold text-stone-900 text-base leading-tight flex items-center gap-1.5">
+                          <h3 className="font-bold text-white text-base leading-tight flex items-center gap-1.5">
                             <span className="truncate">{member.name}</span>
                             {isSelf && (
-                              <span className="text-[10px] font-bold text-amber-800 bg-amber-100 px-1.5 py-0.5 rounded shrink-0">
+                              <span className="text-[10px] font-bold text-[#8BB2FF] bg-[#6897FF]/20 px-1.5 py-0.5 rounded shrink-0">
                                 You
                               </span>
                             )}
-                            {member.google_id && (
-                              <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-1.5 py-0.5 rounded shrink-0">
+                            {(member.is_google_user || member.google_id) && (
+                              <span className="text-[10px] font-bold text-emerald-400 bg-emerald-500/15 px-1.5 py-0.5 rounded shrink-0">
                                 Google
                               </span>
                             )}
                           </h3>
-                          <span className="text-[11px] text-stone-400 block truncate">
-                            {member.email || `Added ${new Date(member.created_at).toLocaleDateString()}`}
+                          <span className="text-[11px] text-zinc-500 block truncate">
+                            {isSelf && member.email
+                              ? member.email
+                              : `Joined ${new Date(member.created_at).toLocaleDateString()}`}
                           </span>
                         </div>
                       )}
@@ -289,7 +287,7 @@ export default function Members({ currentUser, showToast }) {
                       <div className="flex items-center gap-1 shrink-0">
                         <button
                           onClick={() => startEdit(member)}
-                          className="p-1.5 text-stone-400 hover:text-amber-700 hover:bg-amber-50 rounded-lg transition-colors"
+                          className="p-1.5 text-zinc-400 hover:text-white hover:bg-white/[0.06] rounded-lg transition-colors"
                           title="Edit member & payment handle"
                         >
                           <Edit2 className="w-3.5 h-3.5" />
@@ -297,7 +295,7 @@ export default function Members({ currentUser, showToast }) {
                         <button
                           onClick={() => handleDeleteMember(member)}
                           disabled={deletingId === member.id}
-                          className="p-1.5 text-stone-400 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition-colors disabled:opacity-40"
+                          className="p-1.5 text-zinc-400 hover:text-rose-400 hover:bg-rose-500/10 rounded-lg transition-colors disabled:opacity-40"
                           title="Delete member"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
@@ -307,27 +305,44 @@ export default function Members({ currentUser, showToast }) {
                   </div>
 
                   {member.payment_info && !isEditing && (
-                    <div className="mt-3 px-2.5 py-1.5 rounded-xl bg-emerald-50/70 border border-emerald-200/60 text-[11px] font-semibold text-emerald-900 flex items-center gap-1.5 truncate">
-                      <CreditCard className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <div className="mt-3 px-2.5 py-1.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-[11px] font-semibold text-emerald-300 flex items-center gap-1.5 truncate">
+                      <CreditCard className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                       <span className="truncate">{member.payment_info}</span>
                     </div>
                   )}
 
-                  <div className="mt-4 grid grid-cols-2 gap-2 text-xs">
-                    <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-100">
-                      <span className="text-[10px] font-bold text-stone-400 uppercase">Orders</span>
-                      <p className="text-base font-black text-stone-800 mt-0.5">
-                        {member.total_orders_placed || 0}
-                      </p>
+                  {isSelf ? (
+                    <div className="mt-4 space-y-2.5">
+                      <div className="grid grid-cols-2 gap-2 text-xs">
+                        <div className="p-2.5 rounded-xl bg-[#191C22] border border-white/[0.06]">
+                          <span className="text-[10px] font-bold text-zinc-400 uppercase">My Orders</span>
+                          <p className="text-base font-black text-white mt-0.5">
+                            {member.total_orders_placed || 0}
+                          </p>
+                        </div>
+                        <div className="p-2.5 rounded-xl bg-[#191C22] border border-white/[0.06]">
+                          <span className="text-[10px] font-bold text-zinc-400 uppercase">My Food</span>
+                          <p className="text-base font-black text-white mt-0.5">
+                            {member.total_spent || 0}{' '}
+                            <span className="text-[10px] font-bold text-[#6897FF]">EGP</span>
+                          </p>
+                        </div>
+                      </div>
+                      {setCurrentPage && (
+                        <button
+                          type="button"
+                          onClick={() => setCurrentPage('profile')}
+                          className="w-full py-2 px-3 rounded-xl bg-[#6897FF] hover:bg-[#5484F5] text-white text-xs font-bold transition-colors"
+                        >
+                          Open My Private Statistics →
+                        </button>
+                      )}
                     </div>
-                    <div className="p-2.5 rounded-xl bg-stone-50 border border-stone-100">
-                      <span className="text-[10px] font-bold text-stone-400 uppercase">Spent</span>
-                      <p className="text-base font-black text-stone-800 mt-0.5">
-                        {member.total_spent || 0}{' '}
-                        <span className="text-[10px] font-bold text-amber-700">EGP</span>
-                      </p>
+                  ) : (
+                    <div className="mt-4 p-2.5 rounded-xl bg-[#191C22] border border-white/[0.06] text-[11px] text-zinc-500 font-medium text-center">
+                      Personal spending &amp; report are private to {member.name}
                     </div>
-                  </div>
+                  )}
                 </div>
               </div>
             );

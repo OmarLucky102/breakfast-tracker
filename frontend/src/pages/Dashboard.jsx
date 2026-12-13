@@ -1,15 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import {
   PlusCircle,
-  ClipboardList,
   Users,
-  TrendingUp,
   ShoppingBag,
-  Calendar,
-  ArrowRight,
+  Calendar as CalendarIcon,
   Clock,
-  Coffee,
-  Egg,
   AlertCircle,
   Sparkles,
   UtensilsCrossed,
@@ -17,14 +12,106 @@ import {
   CheckCircle2,
   Phone,
   CreditCard,
+  ChevronLeft,
+  ChevronRight,
+  ArrowUpRight,
+  TrendingUp,
+  TrendingDown,
+  BarChart3,
 } from 'lucide-react';
 import api from '../services/api';
 import StartRoundModal from '../components/StartRoundModal';
 import PollVotingCard from '../components/PollVotingCard';
 import { useRealtimeEvents } from '../hooks/useRealtimeEvent';
 
+const DONUT_COLORS = ['#22C55E', '#F97316', '#FACC15', '#6897FF', '#C084FC'];
+
+function SvgDonutChart({ slices, centerValue, centerLabel = 'Total' }) {
+  const radius = 54;
+  const strokeWidth = 18;
+  const circumference = 2 * Math.PI * radius;
+  const total = slices.reduce((s, item) => s + Number(item.value || 0), 0);
+
+  let cumulative = 0;
+
+  return (
+    <div className="relative w-36 h-36 sm:w-40 sm:h-40 shrink-0 mx-auto sm:mx-0">
+      <svg viewBox="0 0 140 140" className="w-full h-full -rotate-90">
+        <circle
+          cx="70"
+          cy="70"
+          r={radius}
+          fill="transparent"
+          stroke="#222630"
+          strokeWidth={strokeWidth}
+        />
+        {total > 0 &&
+          slices.map((slice, idx) => {
+            const val = Number(slice.value || 0);
+            if (val <= 0) return null;
+            const pct = val / total;
+            const dash = Math.max(0, pct * circumference - (slices.length > 1 ? 3 : 0));
+            const offset = -(cumulative * circumference);
+            cumulative += pct;
+
+            return (
+              <circle
+                key={`${slice.label}-${idx}`}
+                cx="70"
+                cy="70"
+                r={radius}
+                fill="transparent"
+                stroke={DONUT_COLORS[idx % DONUT_COLORS.length]}
+                strokeWidth={strokeWidth}
+                strokeLinecap="round"
+                strokeDasharray={`${dash} ${circumference}`}
+                strokeDashoffset={offset}
+              />
+            );
+          })}
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-2">
+        <span className="text-base sm:text-lg font-black text-white leading-tight truncate max-w-full">
+          {centerValue}
+        </span>
+        <span className="text-[11px] font-medium text-zinc-400">{centerLabel}</span>
+      </div>
+    </div>
+  );
+}
+
+function PaymentScoreMeter({ score }) {
+  const totalTicks = 28;
+  const litTicks = Math.round((Math.max(0, Math.min(100, score)) / 100) * totalTicks);
+
+  return (
+    <div className="p-3 rounded-2xl bg-[#191C22] border border-white/[0.06] flex items-center justify-between gap-3">
+      <span className="text-[11px] font-semibold text-zinc-400 whitespace-nowrap">
+        Payment Score
+      </span>
+      <div className="flex items-center gap-[3px] flex-1 justify-center overflow-hidden">
+        {Array.from({ length: totalTicks }, (_, i) => {
+          const isLit = i < litTicks;
+          const color =
+            !isLit
+              ? 'bg-zinc-700/60'
+              : score >= 75
+                ? 'bg-emerald-400'
+                : score >= 40
+                  ? 'bg-amber-400'
+                  : 'bg-rose-400';
+          return <span key={i} className={`w-[3px] h-4 rounded-full ${color}`} />;
+        })}
+      </div>
+      <span className="text-xs font-black text-white tabular-nums shrink-0">{score}%</span>
+    </div>
+  );
+}
+
 export default function Dashboard({
   currentSession,
+  sessions = [],
+  appSettings,
   currentUser,
   onSessionChange,
   setCurrentPage,
@@ -34,22 +121,33 @@ export default function Dashboard({
   const [loading, setLoading] = useState(true);
   const [overview, setOverview] = useState(null);
   const [members, setMembers] = useState([]);
+  const [myReport, setMyReport] = useState(null);
   const [error, setError] = useState(null);
   const [showStartRound, setShowStartRound] = useState(false);
+
+  const [chartScope, setChartScope] = useState('yearly'); // 'round' | 'monthly' | 'yearly'
+  const [calendarMonth, setCalendarMonth] = useState(() => {
+    const now = new Date();
+    return new Date(now.getFullYear(), now.getMonth(), 1);
+  });
 
   const loadDashboardData = async ({ silent = false } = {}) => {
     try {
       if (!silent) setLoading(true);
       setError(null);
 
-      const [membersRes, sessionRes] = await Promise.all([
+      const [membersRes, sessionRes, reportRes] = await Promise.all([
         api.getMembers(),
         currentSession?.id ? Promise.resolve({ data: currentSession }) : api.getCurrentSession(),
+        api.getMyReport().catch(() => null),
       ]);
 
       setMembers(membersRes.data || []);
-      const session = sessionRes.data;
+      if (reportRes?.data) {
+        setMyReport(reportRes.data);
+      }
 
+      const session = sessionRes.data;
       if (session && session.id) {
         const overviewRes = await api.getSessionOverview(session.id);
         setOverview(overviewRes.data);
@@ -67,9 +165,8 @@ export default function Dashboard({
 
   useEffect(() => {
     loadDashboardData();
-  }, [currentSession?.id]);
+  }, [currentSession?.id, appSettings?.month_start_day]);
 
-  // Event-driven real-time sync via WebSockets (zero polling)
   useRealtimeEvents(
     [
       'order:created',
@@ -81,6 +178,7 @@ export default function Dashboard({
       'session:status_changed',
       'vote:updated',
       'member:updated',
+      'settings:updated',
     ],
     () => {
       loadDashboardData({ silent: true });
@@ -90,8 +188,8 @@ export default function Dashboard({
   if (loading) {
     return (
       <div className="flex flex-col items-center justify-center min-h-[60vh] gap-3">
-        <div className="w-10 h-10 border-4 border-amber-500 border-t-transparent rounded-full animate-spin" />
-        <p className="text-stone-500 font-medium text-sm">Preparing today's breakfast dashboard...</p>
+        <div className="w-10 h-10 border-4 border-[#6897FF] border-t-transparent rounded-full animate-spin" />
+        <p className="text-zinc-400 font-medium text-sm">Loading Bento Overview...</p>
       </div>
     );
   }
@@ -105,130 +203,382 @@ export default function Dashboard({
     delivery_fee: 0,
     delivery_share_per_member: 0,
     total_group_expenses: 0,
+    collected_amount: 0,
+    remaining_amount: 0,
+    paid_count: 0,
     individual_expenses: [],
   };
   const orders = overview?.orders || [];
   const consolidated = overview?.consolidated_list || [];
 
+  // Build Chart Bars based on chartScope
+  const monthlyBars = (myReport?.monthly_breakdown || []).map((m) => ({
+    key: m.month,
+    label: m.label,
+    value: Number(m.total_spent || 0),
+    highlight: m.month === myReport?.periods?.current_month,
+    sub: `${m.orders_count} orders`,
+  }));
+
+  const roundHistoryBars = sessions
+    .slice(0, 10)
+    .reverse()
+    .map((s) => ({
+      key: String(s.id),
+      label: s.session_date?.slice(5) || `#${s.id}`,
+      value: Number(s.total_expenses || 0),
+      highlight: s.id === session?.id,
+      sub: s.restaurant_name || 'Round',
+    }));
+
+  const currentRoundBars = consolidated.slice(0, 10).map((item, idx) => ({
+    key: item.normalized_name,
+    label: item.item_name.slice(0, 8),
+    value: Number(item.total_cost || 0),
+    highlight: idx === 0,
+    sub: `${item.total_quantity}× ${item.item_name}`,
+  }));
+
+  const activeBars =
+    chartScope === 'yearly'
+      ? monthlyBars
+      : chartScope === 'monthly'
+        ? roundHistoryBars
+        : currentRoundBars;
+
+  const maxBarValue = Math.max(1, ...activeBars.map((b) => b.value));
+  const chartHeadlineTotal =
+    chartScope === 'yearly'
+      ? myReport?.year_summary?.total_spent ?? 0
+      : chartScope === 'monthly'
+        ? sessions.slice(0, 10).reduce((acc, s) => acc + Number(s.total_expenses || 0), 0)
+        : summary.total_group_expenses || 0;
+
+  const momPct = myReport?.month_comparison?.total_change_pct ?? null;
+
+  // Calendar grid generation
+  const calYear = calendarMonth.getFullYear();
+  const calMonthIdx = calendarMonth.getMonth();
+  const calMonthLabel = calendarMonth.toLocaleDateString('en-US', {
+    month: 'long',
+    year: 'numeric',
+  });
+  const firstWeekday = (new Date(calYear, calMonthIdx, 1).getDay() + 6) % 7; // Mon=0..Sun=6
+  const daysInCalMonth = new Date(calYear, calMonthIdx + 1, 0).getDate();
+  const todayYmd = new Date().toISOString().split('T')[0];
+
+  const sessionsByDate = new Map();
+  for (const s of sessions) {
+    if (s.session_date && !sessionsByDate.has(s.session_date)) {
+      sessionsByDate.set(s.session_date, s);
+    }
+  }
+
+  const calCells = [];
+  for (let i = 0; i < firstWeekday; i++) {
+    calCells.push({ empty: true, key: `pre-${i}` });
+  }
+  for (let day = 1; day <= daysInCalMonth; day++) {
+    const ymd = `${calYear}-${String(calMonthIdx + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+    calCells.push({
+      empty: false,
+      day,
+      ymd,
+      round: sessionsByDate.get(ymd) || null,
+      isSelected: ymd === session?.session_date || ymd === todayYmd,
+    });
+  }
+  while (calCells.length % 7 !== 0) {
+    calCells.push({ empty: true, key: `post-${calCells.length}` });
+  }
+
+  // Donut Chart slices (top dishes in current round, or fallback to user's top restaurants)
+  const rawSlices =
+    consolidated.length > 0
+      ? consolidated.slice(0, 5).map((item) => ({
+          label: item.item_name,
+          value: Number(item.total_cost || 0),
+        }))
+      : (myReport?.all_time?.top_restaurants || []).slice(0, 5).map((r) => ({
+          label: r.restaurant_name,
+          value: Number(r.total_spent || 0),
+        }));
+
+  const paymentScore =
+    orders.length > 0 ? Math.round(((summary.paid_count || 0) / orders.length) * 100) : 100;
+
   return (
-    <div className="space-y-6 max-w-7xl mx-auto pb-12">
+    <div className="space-y-5 max-w-7xl mx-auto pb-14">
       {error && (
-        <div className="flex items-center justify-between p-3.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium">
+        <div className="flex items-center justify-between p-3.5 rounded-2xl bg-rose-500/10 border border-rose-500/30 text-rose-200 text-xs font-medium">
           <div className="flex items-center gap-2">
-            <AlertCircle className="w-4 h-4 text-amber-600 shrink-0" />
+            <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
             <span>{error}</span>
           </div>
           <button
             onClick={() => loadDashboardData()}
-            className="px-3 py-1 bg-amber-500 hover:bg-amber-600 text-white rounded-lg font-bold text-xs transition-colors shrink-0"
+            className="px-3 py-1 bg-rose-500 hover:bg-rose-600 text-white rounded-lg font-bold text-xs shrink-0"
           >
             Retry
           </button>
         </div>
       )}
 
-      {/* Welcome Banner */}
-      <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-amber-500 via-amber-600 to-orange-600 text-white p-6 sm:p-8 shadow-lg shadow-amber-500/20">
-        <div className="absolute right-0 top-0 translate-x-10 -translate-y-10 w-64 h-64 bg-white/10 rounded-full blur-2xl pointer-events-none" />
-        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
-          <div className="space-y-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/20 backdrop-blur-sm text-xs font-semibold text-amber-100">
-              <Sparkles className="w-3.5 h-3.5" /> Good Morning{currentUser ? `, ${currentUser.name}` : ''}!
+      {/* TOP BENTO ROW: Spend Bar Chart (8 cols) + Calendar & Active Total (4 cols) */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Left 8 Cols: Financial / Breakfast Spend Chart */}
+        <div className="lg:col-span-8 bg-[#121418] rounded-[24px] border border-white/[0.08] p-5 sm:p-6 flex flex-col justify-between gap-5">
+          <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4">
+            <div>
+              <span className="text-xs font-semibold text-zinc-400">
+                {chartScope === 'yearly'
+                  ? `My ${myReport?.periods?.selected_year || ''} Breakfast Spend`
+                  : chartScope === 'monthly'
+                    ? 'Recent Group Rounds Spend'
+                    : `${session?.restaurant_name || 'Current Round'} Breakdown`}
+              </span>
+              <div className="flex flex-wrap items-center gap-3 mt-1.5">
+                <span className="text-3xl sm:text-4xl font-black text-white tracking-tight tabular-nums">
+                  {Number(chartHeadlineTotal).toLocaleString()} EGP
+                </span>
+                {chartScope === 'yearly' && momPct !== null && (
+                  <span
+                    className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                      momPct >= 0
+                        ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                        : 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                    }`}
+                  >
+                    {momPct >= 0 ? (
+                      <TrendingUp className="w-3 h-3" />
+                    ) : (
+                      <TrendingDown className="w-3 h-3" />
+                    )}
+                    {momPct >= 0 ? '+' : ''}
+                    {momPct}%
+                  </span>
+                )}
+                {chartScope === 'yearly' && myReport?.last_month && (
+                  <span className="text-xs text-zinc-500">
+                    vs {myReport.last_month.total_spent} EGP last cycle
+                  </span>
+                )}
+              </div>
             </div>
-            <h1 className="text-2xl sm:text-3xl font-black tracking-tight text-white">
-              {session?.status === 'voting'
-                ? 'Breakfast Poll: Vote for Restaurant'
-                : session?.restaurant_name
-                  ? `Breakfast Round: ${session.restaurant_name}`
-                  : "Today's Breakfast Session"}
-            </h1>
-            <p className="text-amber-100/90 text-sm sm:text-base max-w-xl">
-              {session?.status === 'voting'
-                ? 'Vote for where to eat today! Once the Round Leader picks the winner, everyone can order from the menu.'
-                : session?.restaurant_name
-                  ? 'Pick dishes directly from the restaurant menu, add notes, and let the Round Leader handle the group bill.'
-                  : 'Open a breakfast round with a restaurant (or start a group vote) to begin.'}
-            </p>
-            <div className="flex flex-wrap items-center gap-3 pt-2 text-xs font-medium text-amber-100">
-              <span className="flex items-center gap-1.5">
-                <Calendar className="w-4 h-4" /> {session?.session_date || 'Today'}
-              </span>
-              {session?.leader_name && (
-                <>
-                  <span>•</span>
-                  <span className="flex items-center gap-1.5 font-bold text-white">
-                    <Crown className="w-4 h-4 text-yellow-200" /> Lead: {session.leader_name}
-                  </span>
-                </>
-              )}
-              {session?.leader_payment_info && (
-                <>
-                  <span>•</span>
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-white/15 text-white font-semibold">
-                    <CreditCard className="w-3.5 h-3.5" /> {session.leader_payment_info}
-                  </span>
-                </>
-              )}
-              {session?.restaurant_phone && (
-                <>
-                  <span>•</span>
-                  <span className="flex items-center gap-1">
-                    <Phone className="w-3.5 h-3.5" /> {session.restaurant_phone}
-                  </span>
-                </>
-              )}
-              <span>•</span>
-              <span
-                className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full font-bold uppercase text-[10px] ${
-                  session?.status === 'voting'
-                    ? 'bg-yellow-300/30 text-yellow-100 border border-yellow-200/40'
-                    : session?.status === 'active'
-                      ? 'bg-emerald-400/30 text-emerald-100 border border-emerald-400/40'
-                      : session?.status === 'locked'
-                        ? 'bg-orange-900/40 text-orange-100 border border-orange-300/40'
-                        : 'bg-stone-800/40 text-stone-200'
-                }`}
-              >
-                {session?.status === 'voting'
-                  ? '● Voting Open'
-                  : session?.status === 'active'
-                    ? '● Ordering Open'
-                    : session?.status === 'locked'
-                      ? 'Locked (Ordering at Restaurant)'
-                      : 'Round Completed'}
-              </span>
+
+            {/* White Active Segmented Switcher */}
+            <div className="flex items-center gap-1 bg-[#191C22] p-1 rounded-full border border-white/[0.06] self-start">
+              {[
+                { id: 'round', label: 'Round' },
+                { id: 'monthly', label: 'Recent' },
+                { id: 'yearly', label: 'Yearly' },
+              ].map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setChartScope(tab.id)}
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-bold transition-all ${
+                    chartScope === tab.id
+                      ? 'bg-white text-zinc-950 shadow-sm'
+                      : 'text-zinc-400 hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-2.5 shrink-0">
-            {session?.status === 'active' && (
-              <button
-                onClick={() => setCurrentPage('place-order')}
-                className="flex items-center justify-center gap-2 px-5 py-3 rounded-2xl bg-white text-amber-900 font-bold text-sm shadow-md hover:bg-amber-50 transition-all"
-              >
-                <PlusCircle className="w-4 h-4 text-amber-600" />
-                Place My Order
-              </button>
+          {/* Vertical Bar Chart */}
+          <div className="overflow-x-auto pb-1">
+            {activeBars.length === 0 ? (
+              <div className="h-48 flex items-center justify-center text-xs text-zinc-500 border border-dashed border-white/10 rounded-2xl">
+                No breakfast spend recorded for this view yet.
+              </div>
+            ) : (
+              <div className="min-w-[460px] sm:min-w-0 flex items-end justify-between gap-2 sm:gap-3 h-52 pt-4">
+                {activeBars.map((bar) => {
+                  const pct =
+                    bar.value > 0
+                      ? Math.max(16, Math.round((bar.value / maxBarValue) * 100))
+                      : 10;
+
+                  return (
+                    <div
+                      key={bar.key}
+                      title={`${bar.label}: ${bar.value} EGP (${bar.sub})`}
+                      className="flex-1 flex flex-col items-center justify-end h-full gap-2 group"
+                    >
+                      <div className="w-full max-w-[44px] flex-1 flex items-end justify-center">
+                        <div
+                          style={{ height: `${pct}%` }}
+                          className={`w-full rounded-2xl relative flex flex-col items-center justify-between py-2 px-1 transition-all duration-200 ${
+                            bar.highlight
+                              ? 'bg-gradient-to-b from-[#74A0FF] to-[#4E7FFF] text-white shadow-lg shadow-[#6897FF]/25'
+                              : 'bg-[#1A1D24] bento-hatch border border-white/[0.06] group-hover:border-white/20'
+                          }`}
+                        >
+                          {bar.highlight ? (
+                            <>
+                              <span className="text-[9px] font-extrabold bg-white/20 px-1.5 py-0.5 rounded-full whitespace-nowrap">
+                                Active
+                              </span>
+                              <span className="text-[10px] font-black tabular-nums">
+                                {Math.round(bar.value)}
+                              </span>
+                            </>
+                          ) : (
+                            <span className="w-4 h-[2px] rounded-full bg-white/30" />
+                          )}
+                        </div>
+                      </div>
+                      <span
+                        className={`text-[11px] font-semibold truncate max-w-full ${
+                          bar.highlight ? 'text-white' : 'text-zinc-500 group-hover:text-zinc-300'
+                        }`}
+                      >
+                        {bar.label}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
             )}
-            <button
-              onClick={() => setShowStartRound(true)}
-              className="flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-amber-900/40 hover:bg-amber-900/50 backdrop-blur-md text-white font-bold text-sm border border-white/20 transition-all"
-            >
-              <UtensilsCrossed className="w-4 h-4 text-amber-300" />
-              Open Round
-            </button>
-            <button
-              onClick={() => setCurrentPage('overview')}
-              className="flex items-center justify-center gap-2 px-4 py-3 rounded-2xl bg-stone-900/30 hover:bg-stone-900/45 backdrop-blur-md text-white font-bold text-sm border border-white/20 transition-all"
-            >
-              <ClipboardList className="w-4 h-4 text-amber-300" />
-              Overview
-            </button>
+          </div>
+        </div>
+
+        {/* Right 4 Cols: Calendar Widget + Active Round Balance */}
+        <div className="lg:col-span-4 bg-[#121418] rounded-[24px] border border-white/[0.08] p-5 flex flex-col justify-between gap-4">
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <button
+                type="button"
+                onClick={() => setCalendarMonth(new Date(calYear, calMonthIdx - 1, 1))}
+                className="w-7 h-7 rounded-full bg-[#191C22] hover:bg-[#232730] border border-white/[0.06] flex items-center justify-center text-zinc-400 hover:text-white"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <span className="text-sm font-bold text-white">{calMonthLabel}</span>
+              <button
+                type="button"
+                onClick={() => setCalendarMonth(new Date(calYear, calMonthIdx + 1, 1))}
+                className="w-7 h-7 rounded-full bg-[#191C22] hover:bg-[#232730] border border-white/[0.06] flex items-center justify-center text-zinc-400 hover:text-white"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold text-zinc-500 mb-1.5">
+              {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, idx) => (
+                <span key={idx}>{d}</span>
+              ))}
+            </div>
+
+            <div className="grid grid-cols-7 gap-1.5">
+              {calCells.map((cell) =>
+                cell.empty ? (
+                  <div
+                    key={cell.key}
+                    className="h-8 rounded-lg bg-[#16181E] bento-hatch border border-white/[0.03]"
+                  />
+                ) : (
+                  <button
+                    key={cell.ymd}
+                    type="button"
+                    onClick={() => {
+                      if (cell.round) {
+                        onSessionChange?.(cell.round);
+                        setCurrentPage('overview', { overviewMode: 'detail' });
+                      }
+                    }}
+                    title={
+                      cell.round
+                        ? `${cell.round.restaurant_name || 'Breakfast Round'} (${cell.round.total_expenses || 0} EGP)`
+                        : cell.ymd
+                    }
+                    className={`h-8 rounded-lg text-xs font-bold flex flex-col items-center justify-center relative transition-all ${
+                      cell.isSelected
+                        ? 'bg-[#6897FF] text-white shadow-sm shadow-[#6897FF]/30'
+                        : cell.round
+                          ? 'bg-[#1E222B] hover:bg-[#282D39] text-zinc-100 border border-white/10'
+                          : 'bg-[#171920] text-zinc-400 hover:text-zinc-200'
+                    }`}
+                  >
+                    <span>{cell.day}</span>
+                    {cell.round && !cell.isSelected && (
+                      <span className="w-1 h-1 rounded-full bg-emerald-400 absolute bottom-1" />
+                    )}
+                  </button>
+                )
+              )}
+            </div>
+          </div>
+
+          {/* Bottom Inset Card: Active Round Total + Quick CTA */}
+          <div className="p-4 rounded-2xl bg-[#191C22] border border-white/[0.08] space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="w-9 h-9 rounded-xl bg-[#232732] border border-white/[0.06] flex items-center justify-center text-[#6897FF] shrink-0">
+                  <BarChart3 className="w-4 h-4" />
+                </div>
+                <div className="min-w-0">
+                  <div className="text-xl font-black text-white tabular-nums leading-tight">
+                    {summary.total_group_expenses} EGP
+                  </div>
+                  <div className="text-[11px] text-zinc-400 truncate">
+                    {session?.restaurant_name || session?.session_date || 'Current Round'}
+                  </div>
+                </div>
+              </div>
+              <span
+                className={`px-2.5 py-1 rounded-full text-[10px] font-bold uppercase shrink-0 ${
+                  session?.status === 'active'
+                    ? 'bg-emerald-500/15 text-emerald-400 border border-emerald-500/30'
+                    : session?.status === 'voting'
+                      ? 'bg-amber-500/15 text-amber-300 border border-amber-500/30'
+                      : session?.status === 'locked'
+                        ? 'bg-rose-500/15 text-rose-400 border border-rose-500/30'
+                        : 'bg-white/10 text-zinc-300'
+                }`}
+              >
+                {session?.status === 'completed' ? 'Closed' : session?.status || 'Active'}
+              </span>
+            </div>
+
+            <div className="flex gap-2">
+              {session?.status === 'active' && (
+                <button
+                  type="button"
+                  onClick={() => setCurrentPage('place-order')}
+                  className="flex-1 py-2 px-3 rounded-xl bg-white hover:bg-zinc-200 text-zinc-950 text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  Place Order
+                </button>
+              )}
+              {(!session?.id || session?.status === 'completed') && (
+                <button
+                  type="button"
+                  onClick={() => setShowStartRound(true)}
+                  className="flex-1 py-2 px-3 rounded-xl bg-[#6897FF] hover:bg-[#5484F5] text-white text-xs font-extrabold flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <UtensilsCrossed className="w-3.5 h-3.5" />
+                  Open New Round
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setCurrentPage('overview', { overviewMode: 'detail' })}
+                className="px-3 py-2 rounded-xl bg-[#232732] hover:bg-[#2C3140] text-zinc-200 text-xs font-bold border border-white/[0.06] transition-colors"
+              >
+                Overview
+              </button>
+            </div>
           </div>
         </div>
       </div>
 
-      {/* Live Voting Poll Card when round is in Voting Mode */}
+      {/* Live Voting Card if active */}
       {session?.status === 'voting' && (
         <PollVotingCard
           session={session}
@@ -244,336 +594,235 @@ export default function Dashboard({
         />
       )}
 
-      {/* Waiting On Friends Strip */}
-      {session?.status === 'active' && summary.missing_members?.length > 0 && (
-        <div className="p-3.5 rounded-2xl bg-[#FAF5ED] border border-amber-200/80 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="font-black text-amber-950">
-              Waiting on {summary.missing_members.length} friends:
-            </span>
-            {summary.missing_members.map((m) => (
-              <span
-                key={m.id}
-                className="px-2 py-0.5 rounded-full bg-white border border-amber-200/70 text-stone-700 font-semibold"
+      {/* BOTTOM BENTO ROW: Round Summary + Donut Chart + Member Invoices */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        {/* Card 1: Round Summary & Quick Stats (4 cols) */}
+        <div className="lg:col-span-4 bg-[#121418] rounded-[24px] border border-white/[0.08] p-5 flex flex-col justify-between gap-4">
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h2 className="text-base font-bold text-white flex items-center gap-2">
+                <Sparkles className="w-4 h-4 text-[#6897FF]" />
+                Round Summary
+              </h2>
+              <button
+                type="button"
+                onClick={() => setCurrentPage('overview', { overviewMode: 'index' })}
+                className="w-8 h-8 rounded-full bg-[#191C22] hover:bg-[#232730] border border-white/[0.06] flex items-center justify-center text-zinc-400 hover:text-white"
+                title="Open Breakfast Rounds Index"
               >
-                {m.name}
-              </span>
-            ))}
-          </div>
-          <button
-            onClick={() => setCurrentPage('place-order')}
-            className="font-bold text-amber-800 hover:underline"
-          >
-            Submit Order &rarr;
-          </button>
-        </div>
-      )}
-
-      {/* 4 Stat Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-sm hover:border-amber-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
-              Total Round Cost
-            </span>
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-              <TrendingUp className="w-5 h-5" />
+                <ArrowUpRight className="w-4 h-4" />
+              </button>
             </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-stone-900">
-              {summary.total_group_expenses}
-            </span>
-            <span className="text-sm font-bold text-amber-700">EGP</span>
-          </div>
-          <p className="mt-1 text-xs text-stone-500 font-medium">
-            {summary.delivery_fee > 0
-              ? `Includes ${summary.delivery_fee} EGP delivery`
-              : 'Food total for this round'}
-          </p>
-        </div>
 
-        <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-sm hover:border-amber-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
-              Orders Submitted
-            </span>
-            <div className="w-10 h-10 rounded-xl bg-orange-50 text-orange-600 flex items-center justify-center">
-              <ShoppingBag className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-stone-900">
-              {summary.members_ordered_count}
-            </span>
-            <span className="text-sm font-medium text-stone-400">/ {members.length} members</span>
-          </div>
-          <p className="mt-1 text-xs text-stone-500 font-medium">
-            {members.length > 0
-              ? `${Math.round((summary.members_ordered_count / members.length) * 100)}% participation`
-              : 'Add members to start'}
-          </p>
-        </div>
+            <p className="text-xs text-zinc-400 leading-relaxed">
+              {session?.status === 'completed'
+                ? `Closed breakfast round for ${session.restaurant_name || session.session_date}. Total collected: ${summary.collected_amount} of ${summary.total_group_expenses} EGP.`
+                : session?.status === 'voting'
+                  ? 'Group poll is open. Cast your vote above to unlock today’s menu ordering.'
+                  : `${summary.members_ordered_count} of ${members.length} friends ordered ${summary.total_items_count} dishes${session?.restaurant_name ? ` from ${session.restaurant_name}` : ''}.`}
+            </p>
 
-        <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-sm hover:border-amber-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
-              Food Items
-            </span>
-            <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
-              <Egg className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-stone-900">{summary.total_items_count}</span>
-            <span className="text-sm font-medium text-stone-500">items</span>
-          </div>
-          <p className="mt-1 text-xs text-stone-500 font-medium">
-            Across {consolidated.length} unique food types
-          </p>
-        </div>
-
-        <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-sm hover:border-amber-300 transition-all">
-          <div className="flex items-center justify-between">
-            <span className="text-xs font-bold uppercase tracking-wider text-stone-500">
-              Group Members
-            </span>
-            <div className="w-10 h-10 rounded-xl bg-stone-100 text-stone-700 flex items-center justify-center">
-              <Users className="w-5 h-5" />
-            </div>
-          </div>
-          <div className="mt-3 flex items-baseline gap-2">
-            <span className="text-3xl font-black text-stone-900">{members.length}</span>
-            <span className="text-sm font-medium text-stone-500">friends</span>
-          </div>
-          <p className="mt-1 text-xs text-stone-500 font-medium">
-            <button
-              onClick={() => setCurrentPage('restaurants')}
-              className="text-amber-700 hover:underline font-semibold"
-            >
-              Browse restaurants &rarr;
-            </button>
-          </p>
-        </div>
-      </div>
-
-      {/* Main Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-extrabold text-stone-900">Current Round Orders</h2>
-              <span className="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-xs font-bold">
-                {orders.length}
-              </span>
-            </div>
-            <button
-              onClick={() => setCurrentPage('overview')}
-              className="text-xs font-bold text-amber-700 hover:text-amber-800 flex items-center gap-1 group"
-            >
-              Round Leader View
-              <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
-            </button>
-          </div>
-
-          {orders.length === 0 ? (
-            <div className="bg-white rounded-2xl p-8 border border-dashed border-stone-300 text-center space-y-3">
-              <div className="w-12 h-12 rounded-2xl bg-amber-50 text-amber-600 flex items-center justify-center mx-auto">
-                <Coffee className="w-6 h-6" />
-              </div>
-              <h3 className="font-bold text-stone-800">
-                {session?.status === 'voting'
-                  ? 'Waiting for restaurant vote to finish'
-                  : 'No orders submitted yet in this round'}
-              </h3>
-              <p className="text-stone-500 text-xs max-w-sm mx-auto">
-                {session?.status === 'voting'
-                  ? 'Cast your vote above! Once the winner is picked, you can select your breakfast items.'
-                  : 'Pick your dishes from the restaurant menu and submit your breakfast order!'}
-              </p>
-              {session?.status === 'active' && (
-                <button
-                  onClick={() => setCurrentPage('place-order')}
-                  className="inline-flex items-center gap-2 px-4 py-2 bg-amber-500 hover:bg-amber-600 text-white rounded-xl text-xs font-bold shadow-sm transition-all"
-                >
-                  <PlusCircle className="w-4 h-4" /> Place First Order
-                </button>
+            <div className="flex flex-wrap items-center gap-2 text-[11px] text-zinc-400 pt-1">
+              {session?.leader_name && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#191C22] border border-white/[0.06] text-zinc-200 font-semibold">
+                  <Crown className="w-3 h-3 text-amber-400" /> {session.leader_name}
+                </span>
+              )}
+              {session?.leader_payment_info && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#191C22] border border-white/[0.06] text-emerald-300 font-semibold">
+                  <CreditCard className="w-3 h-3" /> {session.leader_payment_info}
+                </span>
+              )}
+              {session?.restaurant_phone && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-[#191C22] border border-white/[0.06] text-zinc-300">
+                  <Phone className="w-3 h-3 text-[#6897FF]" /> {session.restaurant_phone}
+                </span>
               )}
             </div>
-          ) : (
-            <div className="space-y-3">
-              {orders.map((order) => (
-                <div
-                  key={order.order_id}
-                  className="bg-white rounded-2xl p-4 sm:p-5 border border-stone-200/80 shadow-sm hover:shadow transition-all space-y-3"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="flex items-center gap-3">
-                      {order.member_avatar_url ? (
-                        <img
-                          src={order.member_avatar_url}
-                          alt={order.member_name}
-                          className="w-10 h-10 rounded-full object-cover border border-amber-200 shrink-0"
-                          referrerPolicy="no-referrer"
-                        />
-                      ) : (
-                        <div className="w-10 h-10 rounded-full bg-gradient-to-tr from-amber-400 to-orange-400 text-white font-black text-sm flex items-center justify-center shadow-sm shrink-0">
-                          {order.member_name.charAt(0).toUpperCase()}
-                        </div>
-                      )}
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h3 className="font-bold text-stone-900 text-base">{order.member_name}</h3>
-                          <span
-                            className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                              order.is_paid
-                                ? 'bg-emerald-100 text-emerald-800'
-                                : 'bg-stone-100 text-stone-500'
-                            }`}
-                          >
-                            {order.is_paid ? 'Paid' : 'Unpaid'}
-                          </span>
-                        </div>
-                        <p className="text-xs text-stone-400 flex items-center gap-1">
-                          <Clock className="w-3 h-3" />{' '}
-                          {new Date(order.created_at).toLocaleTimeString([], {
-                            hour: '2-digit',
-                            minute: '2-digit',
-                          })}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="text-right">
-                      <div className="text-lg font-black text-stone-900">
-                        {order.final_total ?? order.total_price}{' '}
-                        <span className="text-xs font-bold text-amber-700">EGP</span>
-                      </div>
-                      <span className="text-xs text-stone-500 font-medium">
-                        {order.delivery_share > 0
-                          ? `${order.food_total} + ${order.delivery_share} deliv.`
-                          : `${order.items.reduce((acc, it) => acc + it.quantity, 0)} items`}
-                      </span>
-                    </div>
-                  </div>
+          </div>
 
-                  <div className="bg-[#FAF5ED]/80 rounded-xl p-3 border border-amber-200/40">
-                    <div className="flex flex-wrap gap-2 text-xs">
-                      {order.items.map((item) => (
-                        <span
-                          key={item.id}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-white border border-stone-200/70 font-medium text-stone-700 shadow-2xs"
-                        >
-                          <span className="font-bold text-amber-700">{item.quantity}×</span>
-                          <span>{item.item_name}</span>
-                          <span className="text-[10px] text-stone-400">({item.total_price} EGP)</span>
-                        </span>
-                      ))}
-                    </div>
-                    {order.comment && (
-                      <p className="mt-2 text-xs text-amber-900 font-medium bg-amber-100/60 rounded-lg px-2.5 py-1.5 border border-amber-200/60">
-                        <span className="font-bold">Note:</span> {order.comment}
-                      </p>
-                    )}
-                  </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="p-3.5 rounded-2xl bg-[#191C22] border border-white/[0.06]">
+              <span className="text-[11px] text-zinc-400 font-medium block">Orders Placed</span>
+              <div className="flex items-center gap-2 mt-1.5">
+                <span className="text-2xl font-black text-white tabular-nums">
+                  {summary.members_ordered_count}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-300 text-[10px] font-bold">
+                  / {members.length}
+                </span>
+              </div>
+            </div>
 
-                  {session?.status === 'active' &&
-                    (!session.leader_id ||
-                      session.leader_id === currentUser?.id ||
-                      order.member_id === currentUser?.id) && (
-                      <div className="flex justify-end pt-1">
-                        <button
-                          onClick={() => {
-                            onSelectOrderForEdit(order);
-                            setCurrentPage('place-order');
-                          }}
-                          className="text-xs font-semibold text-stone-600 hover:text-amber-800 transition-colors py-1 px-2 rounded-lg hover:bg-stone-50"
-                        >
-                          Edit this order
-                        </button>
-                      </div>
-                    )}
-                </div>
-              ))}
+            <div className="p-3.5 rounded-2xl bg-[#191C22] border border-white/[0.06]">
+              <span className="text-[11px] text-zinc-400 font-medium block">Food Dishes</span>
+              <div className="flex items-center gap-2 mt-1.5">
+                <span className="text-2xl font-black text-white tabular-nums">
+                  {summary.total_items_count}
+                </span>
+                <span className="px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 text-[10px] font-bold">
+                  {consolidated.length} types
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {session?.status === 'active' && summary.missing_members?.length > 0 && (
+            <div className="p-3 rounded-2xl bg-[#191C22] border border-white/[0.06] flex items-center justify-between gap-2 text-xs">
+              <span className="text-zinc-400 truncate">
+                Waiting on:{' '}
+                <strong className="text-zinc-200">
+                  {summary.missing_members.slice(0, 3).map((m) => m.name).join(', ')}
+                  {summary.missing_members.length > 3
+                    ? ` +${summary.missing_members.length - 3}`
+                    : ''}
+                </strong>
+              </span>
+              <button
+                type="button"
+                onClick={() => setCurrentPage('place-order')}
+                className="text-[#6897FF] hover:text-white font-bold shrink-0"
+              >
+                Order →
+              </button>
             </div>
           )}
         </div>
 
-        <div className="space-y-6">
-          <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-sm space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-stone-100">
-              <div className="flex items-center gap-2">
-                <div className="w-7 h-7 rounded-lg bg-amber-100 text-amber-800 flex items-center justify-center">
-                  <ShoppingBag className="w-4 h-4" />
-                </div>
-                <h3 className="font-extrabold text-stone-900 text-sm">Consolidated Food List</h3>
-              </div>
-              <button
-                onClick={() => setCurrentPage('overview')}
-                className="text-[11px] font-bold text-amber-700 hover:underline"
-              >
-                View Full
-              </button>
-            </div>
+        {/* Card 2: Multi-Segment SVG Donut Chart (4 cols) */}
+        <div className="lg:col-span-4 bg-[#121418] rounded-[24px] border border-white/[0.08] p-5 flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between gap-2">
+            <h2 className="text-base font-bold text-white">Spending</h2>
+            <button
+              type="button"
+              onClick={() => setCurrentPage('profile')}
+              className="px-3 py-1 rounded-full bg-[#191C22] hover:bg-[#232730] border border-white/[0.06] text-[11px] font-semibold text-zinc-300"
+            >
+              My Report →
+            </button>
+          </div>
 
-            {consolidated.length === 0 ? (
-              <p className="text-xs text-stone-400 text-center py-4">
-                No items ordered yet. Orders will be consolidated here automatically.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {consolidated.slice(0, 6).map((item) => (
+          <div className="flex flex-col sm:flex-row items-center gap-5 my-auto">
+            <SvgDonutChart
+              slices={rawSlices}
+              centerValue={`${
+                consolidated.length > 0
+                  ? summary.total_group_expenses
+                  : myReport?.all_time?.total_spent || 0
+              } EGP`}
+              centerLabel={consolidated.length > 0 ? 'Round Total' : 'All Time'}
+            />
+
+            <div className="flex-1 w-full space-y-2">
+              {rawSlices.length === 0 ? (
+                <p className="text-xs text-zinc-500">No items ordered yet.</p>
+              ) : (
+                rawSlices.map((slice, idx) => (
                   <div
-                    key={item.normalized_name}
-                    className="flex items-center justify-between p-2.5 rounded-xl bg-[#FAF5ED]/50 border border-amber-100/60 text-xs"
+                    key={`${slice.label}-${idx}`}
+                    className="flex items-center justify-between gap-2 text-xs"
                   >
-                    <span className="font-semibold text-stone-800">{item.item_name}</span>
-                    <div className="flex items-center gap-3">
-                      <span className="font-black text-amber-800 bg-amber-100/80 px-2 py-0.5 rounded-md">
-                        {item.total_quantity} qty
-                      </span>
-                      <span className="text-stone-500 font-medium w-16 text-right">
-                        {item.total_cost} EGP
-                      </span>
-                    </div>
+                    <span className="flex items-center gap-2 min-w-0 text-zinc-300">
+                      <span
+                        className="w-2 h-2 rounded-full shrink-0"
+                        style={{ backgroundColor: DONUT_COLORS[idx % DONUT_COLORS.length] }}
+                      />
+                      <span className="truncate">{slice.label}</span>
+                    </span>
+                    <span className="font-bold text-white tabular-nums shrink-0">
+                      {slice.value} EGP
+                    </span>
                   </div>
-                ))}
-                {consolidated.length > 6 && (
-                  <p className="text-center text-[11px] text-stone-400 pt-1">
-                    +{consolidated.length - 6} more food items
-                  </p>
-                )}
+                ))
+              )}
+            </div>
+          </div>
+
+          <div className="p-3 rounded-2xl bg-[#191C22] border border-white/[0.06] text-[11px] text-zinc-400">
+            {rawSlices[0]
+              ? `Top expense: ${rawSlices[0].label} (${rawSlices[0].value} EGP).`
+              : 'Consolidated dishes appear here as friends submit orders.'}
+          </div>
+        </div>
+
+        {/* Card 3: Member Invoices & Payment Score Meter (4 cols) */}
+        <div className="lg:col-span-4 bg-[#121418] rounded-[24px] border border-white/[0.08] p-5 flex flex-col justify-between gap-4">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-white">Member Bills</h2>
+            <button
+              type="button"
+              onClick={() => setCurrentPage('overview', { overviewMode: 'detail' })}
+              className="w-8 h-8 rounded-full bg-[#191C22] hover:bg-[#232730] border border-white/[0.06] flex items-center justify-center text-zinc-400 hover:text-white"
+              title="Open Order Overview"
+            >
+              <ArrowUpRight className="w-4 h-4" />
+            </button>
+          </div>
+
+          <PaymentScoreMeter score={paymentScore} />
+
+          <div className="space-y-2.5 flex-1">
+            {orders.length === 0 ? (
+              <div className="py-6 text-center text-xs text-zinc-500">
+                No member bills in this round yet.
               </div>
+            ) : (
+              orders.slice(0, 4).map((order) => (
+                <div
+                  key={order.order_id}
+                  onClick={() => {
+                    if (
+                      session?.status === 'active' &&
+                      (!session.leader_id ||
+                        session.leader_id === currentUser?.id ||
+                        order.member_id === currentUser?.id)
+                    ) {
+                      onSelectOrderForEdit(order);
+                      setCurrentPage('place-order');
+                    }
+                  }}
+                  className="flex items-center justify-between gap-2 py-1.5 px-2 -mx-2 rounded-xl hover:bg-white/[0.04] transition-colors cursor-pointer text-xs"
+                >
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="text-[11px] text-zinc-500 w-10 shrink-0 tabular-nums">
+                      {new Date(order.created_at).toLocaleTimeString([], {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })}
+                    </span>
+                    <span
+                      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                        order.is_paid
+                          ? 'bg-emerald-500/15 text-emerald-400'
+                          : 'bg-rose-500/15 text-rose-400'
+                      }`}
+                    >
+                      <span
+                        className={`w-1.5 h-1.5 rounded-full ${
+                          order.is_paid ? 'bg-emerald-400' : 'bg-rose-400'
+                        }`}
+                      />
+                      {order.is_paid ? 'Paid' : 'Unpaid'}
+                    </span>
+                    <span className="font-semibold text-zinc-200 truncate">
+                      {order.member_name}
+                    </span>
+                  </div>
+                  <span className="font-black text-white tabular-nums shrink-0">
+                    {order.final_total ?? order.total_price} EGP
+                  </span>
+                </div>
+              ))
             )}
           </div>
 
-          <div className="bg-white rounded-2xl p-5 border border-stone-200/80 shadow-sm space-y-3">
-            <h3 className="font-extrabold text-stone-900 text-sm">
-              Member Bills {summary.delivery_fee > 0 ? '(incl. Delivery)' : ''}
-            </h3>
-            {session?.leader_payment_info && (
-              <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-200/70 text-[11px] text-amber-950 font-medium">
-                Send to <span className="font-bold">{session.leader_name}:</span>{' '}
-                <span className="font-black">{session.leader_payment_info}</span>
-              </div>
-            )}
-            {summary.individual_expenses.length === 0 ? (
-              <p className="text-xs text-stone-400 text-center py-3">No expenses recorded yet</p>
-            ) : (
-              <div className="divide-y divide-stone-100 text-xs">
-                {summary.individual_expenses.map((member) => (
-                  <div key={member.member_id} className="py-2 flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium text-stone-700">{member.member_name}</span>
-                      {member.is_paid && (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      )}
-                    </div>
-                    <span className="font-bold text-stone-900">{member.total_price} EGP</span>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
+          <button
+            type="button"
+            onClick={() => setCurrentPage('overview', { overviewMode: 'index' })}
+            className="inline-flex items-center gap-1 text-xs font-bold text-zinc-300 hover:text-white transition-colors self-start"
+          >
+            View all rounds <ArrowUpRight className="w-3.5 h-3.5" />
+          </button>
         </div>
       </div>
 

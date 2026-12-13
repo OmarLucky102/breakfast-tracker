@@ -13,7 +13,7 @@ export default function StartRoundModal({
   const [loading, setLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
 
-  const [mode, setMode] = useState('direct'); // 'direct' | 'voting'
+  const [mode, setMode] = useState('direct');
   const [sessionDate, setSessionDate] = useState(new Date().toISOString().split('T')[0]);
   const [restaurantId, setRestaurantId] = useState('');
   const [pollIds, setPollIds] = useState([]);
@@ -99,72 +99,71 @@ export default function StartRoundModal({
   if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-stone-900/40 backdrop-blur-xs">
-      <div className="bg-white rounded-3xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto shadow-xl border border-stone-200 space-y-4">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-xs">
+      <div className="bg-[#121418] rounded-3xl p-6 max-w-md w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-white/[0.1] space-y-4">
         <div className="flex items-start justify-between">
           <div>
-            <h3 className="text-lg font-black text-stone-900 flex items-center gap-2">
-              <UtensilsCrossed className="w-5 h-5 text-amber-600" />
+            <h3 className="text-lg font-black text-white flex items-center gap-2">
+              <UtensilsCrossed className="w-5 h-5 text-[#6897FF]" />
               Open Breakfast Round
             </h3>
-            <p className="text-xs text-stone-500 mt-0.5">
+            <p className="text-xs text-zinc-400 mt-0.5">
               Choose directly or start a quick restaurant vote with friends.
             </p>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 text-stone-400 hover:text-stone-700 rounded-lg"
+            className="p-1 text-zinc-400 hover:text-white rounded-lg"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {currentUser && (
-          <div className="p-3 rounded-2xl bg-amber-50/90 border border-amber-200/70 flex items-center gap-2.5 text-xs">
-            <Crown className="w-4 h-4 text-amber-600 shrink-0" />
-            <span className="text-amber-950">
-              Round Leader: <span className="font-black">{currentUser.name}</span>
+          <div className="p-3 rounded-2xl bg-[#191C22] border border-white/[0.06] flex items-center gap-2.5 text-xs">
+            <Crown className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="text-zinc-300">
+              Round Leader: <span className="font-bold text-white">{currentUser.name}</span>
             </span>
           </div>
         )}
 
-        {/* Mode Switcher */}
-        <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-stone-100">
+        <div className="grid grid-cols-2 gap-2 p-1 rounded-2xl bg-[#191C22] border border-white/[0.06]">
           <button
             type="button"
             onClick={() => setMode('direct')}
             className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
               mode === 'direct'
-                ? 'bg-white text-stone-900 shadow-xs'
-                : 'text-stone-500 hover:text-stone-800'
+                ? 'bg-white text-zinc-950 shadow-xs'
+                : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <Zap className="w-3.5 h-3.5 text-amber-500" /> Direct Pick
+            <Zap className="w-3.5 h-3.5 text-[#6897FF]" /> Direct Pick
           </button>
           <button
             type="button"
             onClick={() => setMode('voting')}
             className={`py-2 px-3 rounded-xl text-xs font-bold flex items-center justify-center gap-1.5 transition-all ${
               mode === 'voting'
-                ? 'bg-white text-stone-900 shadow-xs'
-                : 'text-stone-500 hover:text-stone-800'
+                ? 'bg-white text-zinc-950 shadow-xs'
+                : 'text-zinc-400 hover:text-white'
             }`}
           >
-            <Vote className="w-3.5 h-3.5 text-amber-500" /> Group Vote
+            <Vote className="w-3.5 h-3.5 text-[#6897FF]" /> Group Vote
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div>
-            <label className="block text-xs font-bold text-stone-700 mb-1">
+            <label className="block text-xs font-bold text-zinc-300 mb-1">
               Breakfast Date
             </label>
             <input
               type="date"
               value={sessionDate}
               onChange={(e) => setSessionDate(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-[#191C22] text-white font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-[#6897FF]"
               required
             />
           </div>
@@ -172,22 +171,22 @@ export default function StartRoundModal({
           {mode === 'direct' ? (
             <>
               <div>
-                <label className="block text-xs font-bold text-stone-700 mb-1">
+                <label className="block text-xs font-bold text-zinc-300 mb-1">
                   Choose Restaurant
                 </label>
                 {loading ? (
-                  <p className="text-xs text-stone-400 py-2">Loading restaurants...</p>
+                  <p className="text-xs text-zinc-500 py-2">Loading restaurants...</p>
                 ) : (
                   <select
                     value={restaurantId}
                     onChange={(e) => handleRestaurantChange(e.target.value)}
-                    className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 bg-white font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-[#191C22] text-white font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-[#6897FF]"
                   >
                     <option value="">Custom / No fixed restaurant</option>
                     {restaurants.map((r) => (
                       <option key={r.id} value={r.id}>
                         {r.name} ({r.menu_items_count || r.menu_items?.length || 0} dishes •{' '}
-                        {r.default_delivery_fee} EGP delivery)
+                        {r.default_delivery_fee} EGP)
                       </option>
                     ))}
                   </select>
@@ -195,7 +194,7 @@ export default function StartRoundModal({
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-stone-700 mb-1">
+                <label className="block text-xs font-bold text-zinc-300 mb-1">
                   Delivery / Service Fee (EGP)
                 </label>
                 <input
@@ -204,17 +203,17 @@ export default function StartRoundModal({
                   step="1"
                   value={deliveryFee}
                   onChange={(e) => setDeliveryFee(e.target.value)}
-                  className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-[#191C22] text-white font-semibold text-sm focus:outline-none focus:ring-2 focus:ring-[#6897FF]"
                 />
               </div>
             </>
           ) : (
             <div>
-              <label className="block text-xs font-bold text-stone-700 mb-1.5">
+              <label className="block text-xs font-bold text-zinc-300 mb-1.5">
                 Select Candidate Restaurants (at least 2)
               </label>
               {loading ? (
-                <p className="text-xs text-stone-400 py-2">Loading restaurants...</p>
+                <p className="text-xs text-zinc-500 py-2">Loading restaurants...</p>
               ) : (
                 <div className="space-y-2 max-h-44 overflow-y-auto pr-1">
                   {restaurants.map((r) => {
@@ -224,8 +223,8 @@ export default function StartRoundModal({
                         key={r.id}
                         className={`flex items-center justify-between p-2.5 rounded-xl border cursor-pointer text-xs transition-all ${
                           checked
-                            ? 'bg-amber-50 border-amber-400 font-bold text-stone-900'
-                            : 'bg-stone-50/70 border-stone-200 text-stone-600'
+                            ? 'bg-[#6897FF]/15 border-[#6897FF] font-bold text-white'
+                            : 'bg-[#191C22] border-white/[0.08] text-zinc-400'
                         }`}
                       >
                         <div className="flex items-center gap-2">
@@ -233,11 +232,11 @@ export default function StartRoundModal({
                             type="checkbox"
                             checked={checked}
                             onChange={() => togglePollRestaurant(r.id)}
-                            className="accent-amber-500 w-4 h-4"
+                            className="accent-[#6897FF] w-4 h-4"
                           />
                           <span>{r.name}</span>
                         </div>
-                        <span className="text-[11px] text-amber-700 font-semibold">
+                        <span className="text-[11px] text-[#8BB2FF] font-semibold">
                           {r.menu_items_count || r.menu_items?.length || 0} dishes
                         </span>
                       </label>
@@ -249,13 +248,13 @@ export default function StartRoundModal({
           )}
 
           <div>
-            <label className="block text-xs font-bold text-stone-700 mb-1">
+            <label className="block text-xs font-bold text-zinc-300 mb-1">
               Delivery Fee Split Method
             </label>
             <select
               value={splitMode}
               onChange={(e) => setSplitMode(e.target.value)}
-              className="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 bg-white font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className="w-full px-3.5 py-2.5 rounded-xl border border-white/10 bg-[#191C22] text-white font-semibold text-xs focus:outline-none focus:ring-2 focus:ring-[#6897FF]"
             >
               <option value="equal">Equal Split (same delivery fee per person)</option>
               <option value="proportional">Proportional Split (by order subtotal)</option>
@@ -266,14 +265,14 @@ export default function StartRoundModal({
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-xl border border-stone-200 text-xs font-semibold text-stone-600 hover:bg-stone-50"
+              className="px-4 py-2 rounded-xl border border-white/10 text-xs font-semibold text-zinc-300 hover:bg-white/[0.06]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-5 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-bold shadow-sm disabled:opacity-50"
+              className="px-5 py-2 rounded-xl bg-[#6897FF] hover:bg-[#5484F5] text-white text-xs font-bold disabled:opacity-50"
             >
               {submitting
                 ? 'Opening...'

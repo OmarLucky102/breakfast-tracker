@@ -3,29 +3,56 @@
 @tailwind utilities;
 
 @layer base {
-  body {
-    background-color: #FFFDF9;
-    color: #292524;
+  html, body {
+    background-color: #090A0D;
+    color: #F4F4F5;
+    overflow-x: clip;
   }
 }
 
-/* Custom scrollbars */
+@keyframes slide-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-slide-in {
+  animation: slide-in 0.2s ease-out;
+}
+
+/* Custom dark scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #FAF5ED;
+  background: #0D0F12;
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #D6D3D1;
+  background: #272A34;
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #A8A29E;
+  background: #3F4454;
+}
+
+/* Subtle diagonal hatch pattern for calendar & chart bars */
+.bento-hatch {
+  background-image: repeating-linear-gradient(
+    -45deg,
+    rgba(255, 255, 255, 0.04),
+    rgba(255, 255, 255, 0.04) 4px,
+    transparent 4px,
+    transparent 9px
+  );
 }
 
 /* Print styles for Order Summary and Consolidated Shopping List */
